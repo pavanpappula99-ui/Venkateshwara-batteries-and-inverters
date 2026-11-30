@@ -25,11 +25,10 @@ const CONFIG = {
     email1: 'rampappula99@gmail.com',
     email2: 'pavanpappula99@gmail.com'
   },
-  // WEB3FORMS Configuration: Easiest way to deliver OTP directly to Gmail (100% Free, takes 30s)
-  // Visit https://web3forms.com, enter your email, and paste the Access Key emailed to you:
+  // WEB3FORMS Configuration: Delivers OTP directly to Gmail (100% Free)
   WEB3FORMS_KEYS: {
-    'rampappula99@gmail.com': '', // Access Key for rampappula99@gmail.com
-    'pavanpappula99@gmail.com': '' // Access Key for pavanpappula99@gmail.com
+    'rampappula99@gmail.com': 'eb6efdb5-2696-4976-8955-68b106e44876', // Uses Pavan's key as backup until Rama Rao adds separate key
+    'pavanpappula99@gmail.com': 'eb6efdb5-2696-4976-8955-68b106e44876'
   },
   // EMAILJS Configuration (Alternative free service)
   EMAILJS: {
