@@ -892,33 +892,44 @@ const ProfileStore = {
       if (saved) {
         const parsed = JSON.parse(saved);
         return {
-          name: parsed.name || DEFAULT_SHOP_PROFILE.name,
-          contactNo: parsed.contactNo || DEFAULT_SHOP_PROFILE.contactNo,
-          email1: parsed.email1 || DEFAULT_SHOP_PROFILE.email1,
-          email2: parsed.email2 || DEFAULT_SHOP_PROFILE.email2
+          name: typeof parsed.name === 'string' ? parsed.name : DEFAULT_SHOP_PROFILE.name,
+          contactNo: typeof parsed.contactNo === 'string' ? parsed.contactNo : DEFAULT_SHOP_PROFILE.contactNo,
+          email1: typeof parsed.email1 === 'string' ? parsed.email1 : DEFAULT_SHOP_PROFILE.email1,
+          email2: typeof parsed.email2 === 'string' ? parsed.email2 : (DEFAULT_SHOP_PROFILE.email2 || '')
         };
       }
     } catch (e) {}
     if (typeof CONFIG !== 'undefined' && CONFIG.SHOP_PROFILE) {
-      return { ...DEFAULT_SHOP_PROFILE, ...CONFIG.SHOP_PROFILE };
+      return {
+        name: CONFIG.SHOP_PROFILE.name || DEFAULT_SHOP_PROFILE.name,
+        contactNo: CONFIG.SHOP_PROFILE.contactNo || DEFAULT_SHOP_PROFILE.contactNo,
+        email1: CONFIG.SHOP_PROFILE.email1 || DEFAULT_SHOP_PROFILE.email1,
+        email2: typeof CONFIG.SHOP_PROFILE.email2 === 'string' ? CONFIG.SHOP_PROFILE.email2 : (DEFAULT_SHOP_PROFILE.email2 || '')
+      };
     }
     return { ...DEFAULT_SHOP_PROFILE };
   },
 
   async save(profileData) {
     try {
-      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profileData));
-      renderProfileUI(profileData);
+      const cleanData = {
+        name: (profileData.name || '').trim(),
+        contactNo: (profileData.contactNo || '').trim(),
+        email1: (profileData.email1 || '').trim(),
+        email2: (profileData.email2 || '').trim()
+      };
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(cleanData));
+      renderProfileUI(cleanData);
 
       // Sync to Supabase auth user_metadata in cloud
       if (supabaseClient) {
         try {
           await supabaseClient.auth.updateUser({
             data: {
-              owner_name: profileData.name,
-              contact_no: profileData.contactNo,
-              email1: profileData.email1,
-              email2: profileData.email2
+              owner_name: cleanData.name,
+              contact_no: cleanData.contactNo,
+              email1: cleanData.email1,
+              email2: cleanData.email2
             }
           });
         } catch (authErr) {
@@ -940,10 +951,10 @@ const ProfileStore = {
         const meta = user.user_metadata;
         const current = this.get();
         const merged = {
-          name: meta.owner_name || current.name,
-          contactNo: meta.contact_no || current.contactNo,
-          email1: meta.email1 || current.email1,
-          email2: meta.email2 || current.email2
+          name: typeof meta.owner_name === 'string' ? meta.owner_name : current.name,
+          contactNo: typeof meta.contact_no === 'string' ? meta.contact_no : current.contactNo,
+          email1: typeof meta.email1 === 'string' ? meta.email1 : current.email1,
+          email2: typeof meta.email2 === 'string' ? meta.email2 : current.email2
         };
         localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(merged));
         renderProfileUI(merged);
@@ -966,28 +977,46 @@ function renderProfileUI(profile) {
   const pPhone = document.getElementById('profilePhoneVal');
   const pEmail1 = document.getElementById('profileEmail1Val');
   const pEmail2 = document.getElementById('profileEmail2Val');
-  if (pName) pName.textContent = p.name;
-  if (pPhone) pPhone.textContent = p.contactNo;
-  if (pEmail1) pEmail1.textContent = p.email1;
-  if (pEmail2) pEmail2.textContent = p.email2;
+  if (pName) pName.textContent = p.name || '';
+  if (pPhone) pPhone.textContent = p.contactNo || '';
+  if (pEmail1) pEmail1.textContent = p.email1 || '';
+  if (pEmail2) {
+    if (p.email2 && p.email2.trim()) {
+      pEmail2.textContent = p.email2.trim();
+      pEmail2.style.fontStyle = 'normal';
+      pEmail2.style.opacity = '1';
+    } else {
+      pEmail2.textContent = 'None (లేవు)';
+      pEmail2.style.fontStyle = 'italic';
+      pEmail2.style.opacity = '0.7';
+    }
+  }
 
   const editName = document.getElementById('editProfileName');
   const editPhone = document.getElementById('editProfilePhone');
   const editEmail1 = document.getElementById('editProfileEmail1');
   const editEmail2 = document.getElementById('editProfileEmail2');
-  if (editName) editName.value = p.name;
-  if (editPhone) editPhone.value = p.contactNo;
-  if (editEmail1) editEmail1.value = p.email1;
-  if (editEmail2) editEmail2.value = p.email2;
+  if (editName) editName.value = p.name || '';
+  if (editPhone) editPhone.value = p.contactNo || '';
+  if (editEmail1) editEmail1.value = p.email1 || '';
+  if (editEmail2) editEmail2.value = p.email2 || '';
 
   const optEmail1 = document.getElementById('optEmail1');
   const optEmail2 = document.getElementById('optEmail2');
   const textEmail1 = document.getElementById('otpChoiceEmail1');
   const textEmail2 = document.getElementById('otpChoiceEmail2');
-  if (optEmail1) optEmail1.value = p.email1;
-  if (optEmail2) optEmail2.value = p.email2;
-  if (textEmail1) textEmail1.textContent = p.email1;
-  if (textEmail2) textEmail2.textContent = p.email2;
+  if (optEmail1) optEmail1.value = p.email1 || '';
+  if (textEmail1) textEmail1.textContent = p.email1 || '';
+
+  const email2Card = document.getElementById('optEmail2') ? document.getElementById('optEmail2').closest('.otp-email-card') : null;
+  if (p.email2 && p.email2.trim()) {
+    if (optEmail2) optEmail2.value = p.email2.trim();
+    if (textEmail2) textEmail2.textContent = p.email2.trim();
+    if (email2Card) email2Card.classList.remove('hidden');
+  } else {
+    if (email2Card) email2Card.classList.add('hidden');
+    if (optEmail1) optEmail1.checked = true;
+  }
 }
 
 // ==========================================================================
@@ -3578,6 +3607,14 @@ function attachEventListeners() {
     });
   }
 
+  const btnSaveProfile = document.getElementById('btnSaveProfile');
+  if (btnSaveProfile) {
+    btnSaveProfile.addEventListener('click', (e) => {
+      e.preventDefault();
+      handleSaveProfile();
+    });
+  }
+
   const btnProfileChangePin = document.getElementById('btnProfileChangePin');
   if (btnProfileChangePin) {
     btnProfileChangePin.addEventListener('click', () => {
@@ -4022,10 +4059,20 @@ async function handleSaveProfile() {
   }
 
   const currentProfile = ProfileStore.get();
-  const phoneChanged = (phone !== currentProfile.contactNo);
-  const email1Changed = (email1 !== currentProfile.email1);
-  const email2Changed = (email2 !== (currentProfile.email2 || ''));
-  const nameChanged = (name !== currentProfile.name);
+  const currentPhone = (currentProfile.contactNo || '').trim();
+  const currentEmail1 = (currentProfile.email1 || '').trim().toLowerCase();
+  const currentEmail2 = (currentProfile.email2 || '').trim().toLowerCase();
+  const currentName = (currentProfile.name || '').trim();
+
+  const newPhone = phone.trim();
+  const newEmail1 = email1.trim().toLowerCase();
+  const newEmail2 = email2.trim().toLowerCase();
+  const newName = name.trim();
+
+  const phoneChanged = (newPhone !== currentPhone);
+  const email1Changed = (newEmail1 !== currentEmail1);
+  const email2Changed = (newEmail2 !== currentEmail2);
+  const nameChanged = (newName !== currentName);
 
   if (!phoneChanged && !email1Changed && !email2Changed && !nameChanged) {
     showToast('No changes made (ఎటువంటి మార్పులు లేవు)', 'info', 3000);
