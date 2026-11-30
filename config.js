@@ -27,8 +27,8 @@ const CONFIG = {
   },
   // WEB3FORMS Configuration: Delivers OTP directly to Gmail (100% Free)
   WEB3FORMS_KEYS: {
-    'rampappula99@gmail.com': 'eb6efdb5-2696-4976-8955-68b106e44876', // Uses Pavan's key as backup until Rama Rao adds separate key
-    'pavanpappula99@gmail.com': 'eb6efdb5-2696-4976-8955-68b106e44876'
+    'rampappula99@gmail.com': 'd6a0b3ae-7d29-4279-a903-d1d9072f1814', // Access Key for rampappula99@gmail.com (Rama Rao)
+    'pavanpappula99@gmail.com': 'eb6efdb5-2696-4976-8955-68b106e44876' // Access Key for pavanpappula99@gmail.com (Pavan)
   },
   // EMAILJS Configuration (Alternative free service)
   EMAILJS: {
