@@ -979,12 +979,13 @@
               Enter the 6-digit OTP sent to your email (మీ ఈమెయిల్‌కు పంపిన 6 అంకెల OTP నమోదు చేయండి):
             </p>
 
-            <div class="otp-backup-helper" id="otpBackupHelper">
-              <div style="font-size: 0.88rem; color: #166534; font-weight: 700;">
-                ⚡ Backup / Instant OTP: <span id="otpCodeDisplay" style="font-size: 1.25rem; font-weight: 900; letter-spacing: 3px; color: #dc2626; margin-left: 6px; cursor: pointer;" title="Click to auto-fill">------</span>
+            <div class="otp-security-notice" id="otpSecurityNotice">
+              <div style="font-size: 0.9rem; color: #1e40af; font-weight: 700; display: flex; align-items: center; gap: 6px;">
+                <span>🔒 Security Notice (భద్రతా నోటీసు):</span>
               </div>
-              <div style="font-size: 0.8rem; color: #15803d; margin-top: 2px;">
-                (Sent to your email! Click the code above to auto-fill instantly)
+              <div style="font-size: 0.85rem; color: #1e3a8a; margin-top: 4px; line-height: 1.4;">
+                A 6-digit OTP code has been sent directly to your chosen Gmail address. Please check your Gmail inbox (or Spam folder) on your phone or laptop.
+                <div style="color: #2563eb; margin-top: 3px;">(మీరు ఎంచుకున్న ఈమెయిల్‌కు 6 అంకెల OTP పంపబడింది. దయచేసి మీ Gmail ఓపెన్ చేసి కోడ్ నమోదు చేయండి.)</div>
               </div>
             </div>
 
@@ -1108,6 +1109,9 @@
 
   <!-- SUPABASE JS CLIENT (CDN) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.48.1/dist/umd/supabase.min.js"></script>
+
+  <!-- EMAILJS SDK (Client email dispatch for password reset OTP) -->
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
   <!-- CONFIGURATION -->
   <script src="config.js"></script>

@@ -24,5 +24,12 @@ const CONFIG = {
     contactNo: '9491114111',
     email1: 'rampappula99@gmail.com',
     email2: 'pavanpappula99@gmail.com'
+  },
+  // EMAILJS Configuration: Sends 6-digit OTP directly to chosen Gmail (rampappula99@gmail.com or pavanpappula99@gmail.com)
+  // Free account at https://www.emailjs.com/ (200 free emails per month, no credit card required)
+  EMAILJS: {
+    SERVICE_ID: '',      // e.g. 'service_gmail' (create at EmailJS -> Email Services)
+    TEMPLATE_ID: '',     // e.g. 'template_otp' (create at EmailJS -> Email Templates)
+    PUBLIC_KEY: ''       // e.g. 'YOUR_PUBLIC_KEY' (found at EmailJS -> Account -> Public Key)
   }
 };

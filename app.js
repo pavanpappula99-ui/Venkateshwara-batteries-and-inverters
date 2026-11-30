@@ -3952,15 +3952,20 @@ async function handleSendOtp() {
   currentOtpState.email = targetEmail;
   currentOtpState.expiresAt = expiresAt;
 
-  // Try to dispatch email via EmailJS if configured
+  // Dispatch email via EmailJS if configured
   try {
-    if (typeof emailjs !== 'undefined' && typeof CONFIG !== 'undefined' && CONFIG.EMAILJS && CONFIG.EMAILJS.PUBLIC_KEY) {
+    if (typeof emailjs !== 'undefined' && typeof CONFIG !== 'undefined' && CONFIG.EMAILJS && CONFIG.EMAILJS.PUBLIC_KEY && CONFIG.EMAILJS.SERVICE_ID) {
+      if (typeof emailjs.init === 'function') {
+        emailjs.init({ publicKey: CONFIG.EMAILJS.PUBLIC_KEY });
+      }
       await emailjs.send(CONFIG.EMAILJS.SERVICE_ID, CONFIG.EMAILJS.TEMPLATE_ID, {
         to_email: targetEmail,
         otp_code: otpCode,
         shop_name: 'Venkateshwara Batteries and Inverters',
         expires_minutes: '10'
-      }, CONFIG.EMAILJS.PUBLIC_KEY);
+      });
+    } else if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      console.info(`[Localhost Dev Helper] Generated OTP for ${targetEmail}: ${otpCode}`);
     }
   } catch (err) {
     console.warn('Email dispatch notice:', err);
@@ -3975,20 +3980,6 @@ async function handleSendOtp() {
   const sentMsg = document.getElementById('otpSentMsg');
   if (sentMsg) {
     sentMsg.innerHTML = `6-digit OTP sent to <strong>${targetEmail}</strong>. Valid for 10 minutes.<br><span style="font-size:0.85rem;color:var(--color-slate-600);">(మీ ఈమెయిల్‌కు పంపిన 6 అంకెల OTP క్రింద నమోదు చేయండి)</span>`;
-  }
-
-  // Display Instant / Backup OTP code for immediate ease of use (Father never locked out)
-  const codeDisp = document.getElementById('otpCodeDisplay');
-  if (codeDisp) {
-    codeDisp.textContent = otpCode;
-    codeDisp.onclick = () => {
-      const inp = document.getElementById('otpCodeInput');
-      if (inp) {
-        inp.value = otpCode;
-        inp.focus();
-        showToast('OTP auto-filled! (OTP ఆటోమేటిక్‌గా నమోదు చేయబడింది)', 'info', 2000);
-      }
-    };
   }
 
   // Start 10-minute expiry countdown timer

@@ -3275,13 +3275,19 @@ html[data-theme="dark"] body {
   font-weight: 600;
 }
 
-.otp-backup-helper {
-  background: #f0fdf4;
-  border: 1.5px solid #86efac;
+.otp-security-notice {
+  background: #eff6ff;
+  border: 1.5px solid #bfdbfe;
   border-radius: 10px;
-  padding: 10px 14px;
+  padding: 12px 14px;
   margin-bottom: 16px;
-  text-align: center;
+  text-align: left;
+}
+
+[data-theme="dark"] .otp-security-notice {
+  background: #1e293b;
+  border-color: #3b82f6;
+  color: #93c5fd;
 }
 
 .otp-input-large {
