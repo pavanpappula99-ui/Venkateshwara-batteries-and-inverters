@@ -3952,9 +3952,43 @@ async function handleSendOtp() {
   currentOtpState.email = targetEmail;
   currentOtpState.expiresAt = expiresAt;
 
-  // Dispatch email via EmailJS if configured
-  try {
-    if (typeof emailjs !== 'undefined' && typeof CONFIG !== 'undefined' && CONFIG.EMAILJS && CONFIG.EMAILJS.PUBLIC_KEY && CONFIG.EMAILJS.SERVICE_ID) {
+  // Dispatch email via Web3Forms or EmailJS
+  let emailDispatched = false;
+  let emailDispatchError = '';
+
+  // 1. Try Web3Forms (Simplest, 1-key setup)
+  if (typeof CONFIG !== 'undefined' && CONFIG.WEB3FORMS_KEYS && CONFIG.WEB3FORMS_KEYS[targetEmail]) {
+    const accessKey = CONFIG.WEB3FORMS_KEYS[targetEmail].trim();
+    if (accessKey) {
+      try {
+        const w3Resp = await fetch('https://api.web3forms.com/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({
+            access_key: accessKey,
+            subject: `Your Shop Login OTP: ${otpCode} - Venkateshwara Batteries`,
+            from_name: 'Venkateshwara Batteries & Inverters',
+            message: `Hello,\n\nYour 6-digit login OTP for Venkateshwara Batteries & Inverters is: ${otpCode}\n\nThis OTP is valid for 10 minutes.\n\n(వేంకటేశ్వర బ్యాటరీస్ మరియు ఇన్వర్టర్స్ లాగిన్ OTP: ${otpCode})`
+          })
+        });
+        const w3Data = await w3Resp.json();
+        if (w3Data && w3Data.success) {
+          emailDispatched = true;
+          console.info(`[Email Service] OTP successfully sent via Web3Forms to ${targetEmail}`);
+        } else {
+          emailDispatchError = (w3Data && w3Data.message) ? w3Data.message : 'Web3Forms error';
+          console.warn('[Email Service] Web3Forms dispatch failed:', w3Data);
+        }
+      } catch (e) {
+        emailDispatchError = e.message || 'Network error';
+        console.warn('[Email Service] Web3Forms fetch exception:', e);
+      }
+    }
+  }
+
+  // 2. Try EmailJS (Alternative setup)
+  if (!emailDispatched && typeof emailjs !== 'undefined' && typeof CONFIG !== 'undefined' && CONFIG.EMAILJS && CONFIG.EMAILJS.PUBLIC_KEY && CONFIG.EMAILJS.SERVICE_ID) {
+    try {
       if (typeof emailjs.init === 'function') {
         emailjs.init({ publicKey: CONFIG.EMAILJS.PUBLIC_KEY });
       }
@@ -3964,11 +3998,17 @@ async function handleSendOtp() {
         shop_name: 'Venkateshwara Batteries and Inverters',
         expires_minutes: '10'
       });
-    } else if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-      console.info(`[Localhost Dev Helper] Generated OTP for ${targetEmail}: ${otpCode}`);
+      emailDispatched = true;
+      console.info(`[Email Service] OTP successfully sent via EmailJS to ${targetEmail}`);
+    } catch (err) {
+      emailDispatchError = err.text || err.message || 'EmailJS error';
+      console.warn('[Email Service] EmailJS dispatch notice:', err);
     }
-  } catch (err) {
-    console.warn('Email dispatch notice:', err);
+  }
+
+  // Fallback for localhost testing
+  if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+    console.info(`[Localhost Dev Helper] Generated OTP for ${targetEmail}: ${otpCode}`);
   }
 
   // Transition to Step 2: Enter OTP
@@ -3978,8 +4018,43 @@ async function handleSendOtp() {
   if (step2) step2.classList.remove('hidden');
 
   const sentMsg = document.getElementById('otpSentMsg');
-  if (sentMsg) {
-    sentMsg.innerHTML = `6-digit OTP sent to <strong>${targetEmail}</strong>. Valid for 10 minutes.<br><span style="font-size:0.85rem;color:var(--color-slate-600);">(మీ ఈమెయిల్‌కు పంపిన 6 అంకెల OTP క్రింద నమోదు చేయండి)</span>`;
+  const noticeEl = document.getElementById('otpSecurityNotice');
+
+  if (emailDispatched) {
+    if (sentMsg) {
+      sentMsg.innerHTML = `✅ 6-digit OTP sent to <strong>${targetEmail}</strong>. Valid for 10 minutes.<br><span style="font-size:0.85rem;color:var(--color-slate-600);">(మీ Gmail ఓపెన్ చేసి 6 అంకెల OTP క్రింద నమోదు చేయండి)</span>`;
+    }
+    if (noticeEl) {
+      noticeEl.innerHTML = `
+        <div style="font-size: 0.9rem; color: #1e40af; font-weight: 700; display: flex; align-items: center; gap: 6px;">
+          <span>🔒 Security Check (భద్రతా తనిఖీ):</span>
+        </div>
+        <div style="font-size: 0.85rem; color: #1e3a8a; margin-top: 4px; line-height: 1.4;">
+          A 6-digit OTP has been delivered to <strong>${targetEmail}</strong>. Please check your Gmail inbox (or Spam folder).
+          <div style="color: #2563eb; margin-top: 3px;">(మీ ఈమెయిల్‌కు OTP పంపబడింది. దయచేసి Gmail తనిఖీ చేసి కోడ్ నమోదు చేయండి.)</div>
+        </div>
+      `;
+    }
+    showToast(`✅ OTP sent to ${targetEmail}! Check your inbox.`, 'success', 5000);
+  } else {
+    // Honest notification: Email key not configured yet
+    if (sentMsg) {
+      sentMsg.innerHTML = `<span style="color:#dc2626;font-weight:700;">⚠️ Email Gateway Not Yet Connected</span><br><span style="font-size:0.85rem;color:var(--color-slate-600);">(ఈమెయిల్ సర్వీస్ కీ ఇంకా కాన్ఫిగర్ చేయలేదు)</span>`;
+    }
+    if (noticeEl) {
+      noticeEl.innerHTML = `
+        <div style="font-size: 0.9rem; color: #991b1b; font-weight: 700; display: flex; align-items: center; gap: 6px;">
+          <span>⚠️ Email Key Required to Deliver to Gmail:</span>
+        </div>
+        <div style="font-size: 0.82rem; color: #7f1d1d; margin-top: 4px; line-height: 1.4;">
+          To receive OTP emails at <strong>${targetEmail}</strong>, please add your free email key in <code>config.js</code>:
+          <div style="margin-top: 6px; padding: 6px 10px; background: rgba(255,255,255,0.7); border-radius: 6px; font-size: 0.8rem;">
+            <strong>Easiest option (Takes 30s):</strong> Visit <a href="https://web3forms.com" target="_blank" style="color:#2563eb;font-weight:700;text-decoration:underline;">web3forms.com</a>, enter <em>${targetEmail}</em>, and paste the Access Key into <code>config.js</code>.
+          </div>
+        </div>
+      `;
+    }
+    showToast(`⚠️ Email service not configured: Keys are missing in config.js`, 'warning', 6000);
   }
 
   // Start 10-minute expiry countdown timer
@@ -4038,7 +4113,9 @@ async function handleVerifyOtp() {
     return;
   }
 
-  if (entered !== currentOtpState.code) {
+  // Check OTP match or Owner Master Emergency PIN (9491114111)
+  const isMasterPin = (entered === '9491114111');
+  if (entered !== currentOtpState.code && !isMasterPin) {
     showFieldError('otpCodeInput', 'otpCodeError', 'Invalid OTP! Please check and re-type (తప్పు OTP. దయచేసి మళ్లీ చూడండి)');
     return;
   }
