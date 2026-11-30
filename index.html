@@ -903,15 +903,91 @@
               <label for="editProfileEmail1" class="form-label required">Email 1 (ప్రధాన ఈమెయిల్):</label>
               <input type="email" id="editProfileEmail1" class="form-control" value="rampappula99@gmail.com" required>
             </div>
-            <div class="form-group" style="margin-bottom: 14px;">
-              <label for="editProfileEmail2" class="form-label required">Email 2 (బ్యాకప్ ఈమెయిల్):</label>
-              <input type="email" id="editProfileEmail2" class="form-control" value="pavanpappula99@gmail.com" required>
+            <div class="form-group" style="margin-bottom: 12px;">
+              <label for="editProfileEmail2" class="form-label">Email 2 - Optional (బ్యాకప్ ఈమెయిల్):</label>
+              <input type="email" id="editProfileEmail2" class="form-control" value="pavanpappula99@gmail.com" placeholder="Leave empty to remove (తొలగించడానికి ఖాళీగా ఉంచండి)">
+            </div>
+            <div style="font-size: 0.8rem; color: #2563eb; margin-bottom: 12px; line-height: 1.35;">
+              🔒 <em>Note: Adding, changing, or removing contact number or email requires OTP verification for security.</em>
+              <br>(భద్రతా కారణాల దృష్ట్యా ఫోన్ నంబర్ లేదా ఈమెయిల్ మార్పులకు OTP ధృవీకరణ తప్పనిసరి.)
             </div>
             <div style="display: flex; gap: 8px;">
               <button type="submit" class="btn btn-primary btn-sm" id="btnSaveProfile">💾 Save in Cloud (క్లౌడ్‌లో సేవ్ చేయండి)</button>
               <button type="button" class="btn btn-secondary btn-sm" id="btnCancelEditProfile">Cancel (రద్దు)</button>
             </div>
           </form>
+
+          <!-- Profile OTP Verification Step (Required when updating/removing contact no or email) -->
+          <div id="profileOtpStep" class="hidden" style="margin-top: 12px;">
+            <div style="background: #eff6ff; border: 1.5px solid #93c5fd; border-radius: 8px; padding: 12px; margin-bottom: 14px;">
+              <div style="font-weight: 700; color: #1e40af; font-size: 0.92rem; display: flex; align-items: center; gap: 6px;">
+                <span>🔒 Security Verification (భద్రతా OTP ధృవీకరణ)</span>
+              </div>
+              <div style="font-size: 0.83rem; color: #1e3a8a; margin-top: 4px; line-height: 1.4;">
+                To save changes to your contact number or email, an OTP verification code must be confirmed.
+                <div style="color: #2563eb; margin-top: 3px;">(వ్యక్తిగత వివరాలు మార్చడానికి లేదా తొలగించడానికి మీ ప్రస్తుత ఈమెయిల్‌కు OTP పంపబడుతుంది.)</div>
+              </div>
+            </div>
+
+            <!-- Step 1: Select Email to Receive OTP -->
+            <div id="profileOtpSelectEmailArea">
+              <label class="form-label required" style="font-size: 0.88rem; margin-bottom: 8px; display: block;">
+                Select email to receive OTP (OTP అందుకోవడానికి ఈమెయిల్‌ను ఎంచుకోండి):
+              </label>
+              <div class="otp-email-options" style="margin-bottom: 12px;">
+                <label class="otp-email-card" for="optProfileOtpEmail1">
+                  <input type="radio" name="profileOtpEmailChoice" id="optProfileOtpEmail1" value="" checked>
+                  <div class="otp-email-text">
+                    <div class="otp-email-addr" id="profileOtpChoiceEmail1">rampappula99@gmail.com</div>
+                    <span class="otp-email-tag">Email 1 (Rama Rao)</span>
+                  </div>
+                </label>
+                <label class="otp-email-card" for="optProfileOtpEmail2" id="profileOtpEmail2Card">
+                  <input type="radio" name="profileOtpEmailChoice" id="optProfileOtpEmail2" value="">
+                  <div class="otp-email-text">
+                    <div class="otp-email-addr" id="profileOtpChoiceEmail2">pavanpappula99@gmail.com</div>
+                    <span class="otp-email-tag">Email 2 (Pavan)</span>
+                  </div>
+                </label>
+              </div>
+
+              <div style="display: flex; gap: 8px; margin-top: 12px;">
+                <button type="button" class="btn btn-primary btn-sm" id="btnSendProfileOtp">
+                  <span>📨 Send Verification OTP (OTP పంపండి)</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnCancelProfileOtp">
+                  Cancel (రద్దు)
+                </button>
+              </div>
+            </div>
+
+            <!-- Step 2: Enter OTP Code -->
+            <div id="profileOtpEnterCodeArea" class="hidden">
+              <p class="modal-message" id="profileOtpSentMsg" style="font-size: 0.88rem; margin-bottom: 10px;">
+                Enter the 6-digit OTP sent to your email (మీ ఈమెయిల్‌కు పంపిన 6 అంకెల OTP నమోదు చేయండి):
+              </p>
+
+              <div class="form-group" style="margin-bottom: 10px;">
+                <label for="profileOtpCodeInput" class="form-label required" style="font-size: 0.85rem;">6-Digit OTP / Contact No:</label>
+                <input type="text" id="profileOtpCodeInput" class="form-control otp-input-large" inputmode="numeric" pattern="[0-9]*" maxlength="10" placeholder="• • • • • •" autocomplete="one-time-code">
+                <span class="field-error hidden" id="profileOtpCodeError"></span>
+              </div>
+
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <span style="font-size: 0.82rem; color: var(--color-slate-600);" id="profileOtpTimerDisplay">Expires in: 10:00</span>
+                <button type="button" class="btn-link-action" id="btnResendProfileOtp" style="font-size: 0.82rem;">🔄 Resend OTP (మళ్ళీ పంపండి)</button>
+              </div>
+
+              <div style="display: flex; gap: 8px;">
+                <button type="button" class="btn btn-primary btn-sm" id="btnVerifyProfileOtp">
+                  <span>🔓 Verify &amp; Save Details (ధృవీకరించి సేవ్ చేయండి)</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnBackToEditProfile">
+                  Back (వెనుకకు)
+                </button>
+              </div>
+            </div>
+          </div>
 
           <div style="margin-top: 8px; text-align: right;">
             <button type="button" class="btn-link-action" id="btnToggleEditProfile" style="font-size: 0.88rem;">
