@@ -18,5 +18,11 @@
 const CONFIG = {
   SUPABASE_URL: 'https://hqgdckjpjadlvuszgljq.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_UrkmRTzZrtw9u6-W075zdQ_sg08evsF',
-  OWNER_EMAIL: '9491114111@venkateshwara.shop'
+  OWNER_EMAIL: '9491114111@venkateshwara.shop',
+  SHOP_PROFILE: {
+    name: 'pappula Rama Rao',
+    contactNo: '9491114111',
+    email1: 'rampappula99@gmail.com',
+    email2: 'pavanpappula99@gmail.com'
+  }
 };

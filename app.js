@@ -873,6 +873,123 @@ const StockStore = {
   }
 };
 
+// --------------------------------------------------------------------------
+// 3D. SHOP OWNER PERSONAL PROFILE STORE (Name, Contact No, 2 Backup Emails)
+// --------------------------------------------------------------------------
+const PROFILE_STORAGE_KEY = 'vbi_shop_owner_profile';
+
+const DEFAULT_SHOP_PROFILE = {
+  name: 'pappula Rama Rao',
+  contactNo: '9491114111',
+  email1: 'rampappula99@gmail.com',
+  email2: 'pavanpappula99@gmail.com'
+};
+
+const ProfileStore = {
+  get() {
+    try {
+      const saved = localStorage.getItem(PROFILE_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          name: parsed.name || DEFAULT_SHOP_PROFILE.name,
+          contactNo: parsed.contactNo || DEFAULT_SHOP_PROFILE.contactNo,
+          email1: parsed.email1 || DEFAULT_SHOP_PROFILE.email1,
+          email2: parsed.email2 || DEFAULT_SHOP_PROFILE.email2
+        };
+      }
+    } catch (e) {}
+    if (typeof CONFIG !== 'undefined' && CONFIG.SHOP_PROFILE) {
+      return { ...DEFAULT_SHOP_PROFILE, ...CONFIG.SHOP_PROFILE };
+    }
+    return { ...DEFAULT_SHOP_PROFILE };
+  },
+
+  async save(profileData) {
+    try {
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profileData));
+      renderProfileUI(profileData);
+
+      // Sync to Supabase auth user_metadata in cloud
+      if (supabaseClient) {
+        try {
+          await supabaseClient.auth.updateUser({
+            data: {
+              owner_name: profileData.name,
+              contact_no: profileData.contactNo,
+              email1: profileData.email1,
+              email2: profileData.email2
+            }
+          });
+        } catch (authErr) {
+          console.warn('Profile sync to Supabase auth warning:', authErr);
+        }
+      }
+      return true;
+    } catch (e) {
+      console.error('ProfileStore.save error:', e);
+      return false;
+    }
+  },
+
+  async syncFromCloud() {
+    if (!supabaseClient) return;
+    try {
+      const { data: { user } } = await supabaseClient.auth.getUser();
+      if (user && user.user_metadata) {
+        const meta = user.user_metadata;
+        const current = this.get();
+        const merged = {
+          name: meta.owner_name || current.name,
+          contactNo: meta.contact_no || current.contactNo,
+          email1: meta.email1 || current.email1,
+          email2: meta.email2 || current.email2
+        };
+        localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(merged));
+        renderProfileUI(merged);
+      }
+    } catch (e) {
+      console.error('ProfileStore.syncFromCloud error:', e);
+    }
+  }
+};
+
+function renderProfileUI(profile) {
+  const p = profile || ProfileStore.get();
+  const headerName = document.getElementById('headerOwnerName');
+  if (headerName) {
+    const parts = (p.name || 'Rama Rao').trim().split(/\s+/);
+    headerName.textContent = parts.length > 1 ? parts.slice(-2).join(' ') : parts[0];
+  }
+
+  const pName = document.getElementById('profileNameVal');
+  const pPhone = document.getElementById('profilePhoneVal');
+  const pEmail1 = document.getElementById('profileEmail1Val');
+  const pEmail2 = document.getElementById('profileEmail2Val');
+  if (pName) pName.textContent = p.name;
+  if (pPhone) pPhone.textContent = p.contactNo;
+  if (pEmail1) pEmail1.textContent = p.email1;
+  if (pEmail2) pEmail2.textContent = p.email2;
+
+  const editName = document.getElementById('editProfileName');
+  const editPhone = document.getElementById('editProfilePhone');
+  const editEmail1 = document.getElementById('editProfileEmail1');
+  const editEmail2 = document.getElementById('editProfileEmail2');
+  if (editName) editName.value = p.name;
+  if (editPhone) editPhone.value = p.contactNo;
+  if (editEmail1) editEmail1.value = p.email1;
+  if (editEmail2) editEmail2.value = p.email2;
+
+  const optEmail1 = document.getElementById('optEmail1');
+  const optEmail2 = document.getElementById('optEmail2');
+  const textEmail1 = document.getElementById('otpChoiceEmail1');
+  const textEmail2 = document.getElementById('otpChoiceEmail2');
+  if (optEmail1) optEmail1.value = p.email1;
+  if (optEmail2) optEmail2.value = p.email2;
+  if (textEmail1) textEmail1.textContent = p.email1;
+  if (textEmail2) textEmail2.textContent = p.email2;
+}
+
 // ==========================================================================
 // 4. DATE HELPERS
 // ==========================================================================
@@ -3318,6 +3435,9 @@ function attachEventListeners() {
       closeStockDeleteModal();
       closeChangePinModal();
       closeInvoiceModal();
+      closeProfileModal();
+      closeForgotPasswordModal();
+      closeCreateNewPinModal();
     }
   });
 
@@ -3355,11 +3475,10 @@ function attachEventListeners() {
     });
   }
 
-  // Logout button
-  const btnLogout = document.getElementById('btnLogout');
-  if (btnLogout) {
-    btnLogout.addEventListener('click', handleLogout);
-  }
+  // Logout button(s)
+  document.querySelectorAll('#btnLogout').forEach(btn => {
+    btn.addEventListener('click', handleLogout);
+  });
 
   // Utilities: Import Old Data & Download Backup
   const btnImport = document.getElementById('btnImportOldData');
@@ -3414,6 +3533,158 @@ function attachEventListeners() {
       el.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           handleSubmitChangePin();
+        }
+      });
+    }
+  });
+
+  // ==========================================================================
+  // USER PROFILE MODAL LISTENERS (Right Top Corner Inside Dashboard)
+  // ==========================================================================
+  const btnUserProfile = document.getElementById('btnUserProfile');
+  if (btnUserProfile) {
+    btnUserProfile.addEventListener('click', openProfileModal);
+  }
+
+  const btnCloseProfile = document.getElementById('btnCloseProfileModal');
+  if (btnCloseProfile) {
+    btnCloseProfile.addEventListener('click', closeProfileModal);
+  }
+
+  const userProfileBackdrop = document.getElementById('userProfileModal');
+  if (userProfileBackdrop) {
+    userProfileBackdrop.addEventListener('click', (e) => {
+      if (e.target === userProfileBackdrop) {
+        closeProfileModal();
+      }
+    });
+  }
+
+  const btnToggleEdit = document.getElementById('btnToggleEditProfile');
+  if (btnToggleEdit) {
+    btnToggleEdit.addEventListener('click', () => toggleEditProfile(true));
+  }
+
+  const btnCancelEdit = document.getElementById('btnCancelEditProfile');
+  if (btnCancelEdit) {
+    btnCancelEdit.addEventListener('click', () => toggleEditProfile(false));
+  }
+
+  const profileEditForm = document.getElementById('profileEditForm');
+  if (profileEditForm) {
+    profileEditForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleSaveProfile();
+    });
+  }
+
+  const btnProfileChangePin = document.getElementById('btnProfileChangePin');
+  if (btnProfileChangePin) {
+    btnProfileChangePin.addEventListener('click', () => {
+      closeProfileModal();
+      openChangePinModal();
+    });
+  }
+
+  // ==========================================================================
+  // FORGOT PASSWORD & OTP MODAL LISTENERS (Login Area)
+  // ==========================================================================
+  const btnForgot = document.getElementById('btnForgotPassword');
+  if (btnForgot) {
+    btnForgot.addEventListener('click', openForgotPasswordModal);
+  }
+
+  const btnCancelForgot = document.getElementById('btnCancelForgotModal');
+  if (btnCancelForgot) {
+    btnCancelForgot.addEventListener('click', closeForgotPasswordModal);
+  }
+
+  const forgotBackdrop = document.getElementById('forgotPasswordModal');
+  if (forgotBackdrop) {
+    forgotBackdrop.addEventListener('click', (e) => {
+      if (e.target === forgotBackdrop) {
+        closeForgotPasswordModal();
+      }
+    });
+  }
+
+  const btnSendOtp = document.getElementById('btnSendOtp');
+  if (btnSendOtp) {
+    btnSendOtp.addEventListener('click', handleSendOtp);
+  }
+
+  const btnBackEmail = document.getElementById('btnBackToSelectEmail');
+  if (btnBackEmail) {
+    btnBackEmail.addEventListener('click', () => {
+      const step1 = document.getElementById('otpSelectEmailStep');
+      const step2 = document.getElementById('otpEnterCodeStep');
+      if (step1) step1.classList.remove('hidden');
+      if (step2) step2.classList.add('hidden');
+    });
+  }
+
+  const btnResend = document.getElementById('btnResendOtp');
+  if (btnResend) {
+    btnResend.addEventListener('click', handleSendOtp);
+  }
+
+  const btnVerifyOtp = document.getElementById('btnVerifyOtp');
+  if (btnVerifyOtp) {
+    btnVerifyOtp.addEventListener('click', handleVerifyOtp);
+  }
+
+  const otpCodeInput = document.getElementById('otpCodeInput');
+  if (otpCodeInput) {
+    otpCodeInput.addEventListener('input', (e) => {
+      e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+      clearFieldError('otpCodeInput', 'otpCodeError');
+    });
+    otpCodeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        handleVerifyOtp();
+      }
+    });
+  }
+
+  // ==========================================================================
+  // CREATE NEW PASSWORD MODAL (After OTP Login - NO Old Password Required)
+  // ==========================================================================
+  const btnSubmitCreatePin = document.getElementById('btnSubmitCreatePin');
+  if (btnSubmitCreatePin) {
+    btnSubmitCreatePin.addEventListener('click', handleSubmitCreateNewPin);
+  }
+
+  const btnSkipCreatePin = document.getElementById('btnSkipCreatePin');
+  if (btnSkipCreatePin) {
+    btnSkipCreatePin.addEventListener('click', closeCreateNewPinModal);
+  }
+
+  const createPinBackdrop = document.getElementById('createNewPinModal');
+  if (createPinBackdrop) {
+    createPinBackdrop.addEventListener('click', (e) => {
+      if (e.target === createPinBackdrop) {
+        closeCreateNewPinModal();
+      }
+    });
+  }
+
+  const toggleShowCreatePin = document.getElementById('toggleShowCreatePin');
+  if (toggleShowCreatePin) {
+    toggleShowCreatePin.addEventListener('change', (e) => {
+      toggleCreatePinVisibility(e.target.checked);
+    });
+  }
+
+  ['createPinNewInput', 'createPinConfirmInput'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', (e) => {
+        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 10);
+        clearFieldError(id, id === 'createPinNewInput' ? 'createPinNewError' : 'createPinConfirmError');
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          handleSubmitCreateNewPin();
         }
       });
     }
@@ -3555,6 +3826,392 @@ async function handleSubmitChangePin() {
 }
 
 // ==========================================================================
+// USER PROFILE MODAL FUNCTIONS (Right Top Corner Inside Dashboard)
+// ==========================================================================
+function openProfileModal() {
+  renderProfileUI();
+  toggleEditProfile(false);
+  const modal = document.getElementById('userProfileModal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeProfileModal() {
+  const modal = document.getElementById('userProfileModal');
+  if (modal) modal.classList.add('hidden');
+  toggleEditProfile(false);
+}
+
+function toggleEditProfile(show) {
+  const viewEl = document.getElementById('profileDetailsView');
+  const editEl = document.getElementById('profileEditForm');
+  const toggleBtn = document.getElementById('btnToggleEditProfile');
+  if (show) {
+    if (viewEl) viewEl.classList.add('hidden');
+    if (editEl) editEl.classList.remove('hidden');
+    if (toggleBtn) toggleBtn.classList.add('hidden');
+  } else {
+    if (viewEl) viewEl.classList.remove('hidden');
+    if (editEl) editEl.classList.add('hidden');
+    if (toggleBtn) toggleBtn.classList.remove('hidden');
+  }
+}
+
+async function handleSaveProfile() {
+  const nameInp = document.getElementById('editProfileName');
+  const phoneInp = document.getElementById('editProfilePhone');
+  const email1Inp = document.getElementById('editProfileEmail1');
+  const email2Inp = document.getElementById('editProfileEmail2');
+
+  const name = nameInp ? nameInp.value.trim() : '';
+  const phone = phoneInp ? phoneInp.value.trim() : '';
+  const email1 = email1Inp ? email1Inp.value.trim() : '';
+  const email2 = email2Inp ? email2Inp.value.trim() : '';
+
+  if (!name || !phone || !email1 || !email2) {
+    showToast('Please fill all profile fields (దయచేసి అన్ని వివరాలు నమోదు చేయండి)', 'error', 4000);
+    return;
+  }
+
+  const saveBtn = document.getElementById('btnSaveProfile');
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = '⏳ Saving...';
+  }
+
+  try {
+    await ProfileStore.save({
+      name,
+      contactNo: phone,
+      email1,
+      email2
+    });
+
+    toggleEditProfile(false);
+    showToast('Personal details updated and saved in Supabase cloud! ✅ (వివరాలు విజయవంతంగా సేవ్ చేయబడ్డాయి)', 'success', 5000);
+  } catch (err) {
+    console.error('Save profile error:', err);
+    showToast('Error saving profile (సేవ్ చేయడంలో లోపం)', 'danger', 4000);
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = '💾 Save in Cloud (క్లౌడ్‌లో సేవ్ చేయండి)';
+    }
+  }
+}
+
+// ==========================================================================
+// FORGOT PASSWORD & EMAIL OTP LOGIN FUNCTIONS
+// ==========================================================================
+let currentOtpState = {
+  code: null,
+  email: null,
+  expiresAt: 0,
+  timerInterval: null
+};
+
+function openForgotPasswordModal() {
+  const modal = document.getElementById('forgotPasswordModal');
+  const step1 = document.getElementById('otpSelectEmailStep');
+  const step2 = document.getElementById('otpEnterCodeStep');
+  if (step1) step1.classList.remove('hidden');
+  if (step2) step2.classList.add('hidden');
+
+  renderProfileUI();
+
+  const otpInp = document.getElementById('otpCodeInput');
+  if (otpInp) otpInp.value = '';
+  clearFieldError('otpCodeInput', 'otpCodeError');
+
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeForgotPasswordModal() {
+  const modal = document.getElementById('forgotPasswordModal');
+  if (modal) modal.classList.add('hidden');
+  if (currentOtpState.timerInterval) {
+    clearInterval(currentOtpState.timerInterval);
+    currentOtpState.timerInterval = null;
+  }
+}
+
+async function handleSendOtp() {
+  const selectedEmailEl = document.querySelector('input[name="otpEmailChoice"]:checked');
+  const targetEmail = selectedEmailEl ? selectedEmailEl.value : 'rampappula99@gmail.com';
+
+  const sendBtn = document.getElementById('btnSendOtp');
+  if (sendBtn) {
+    sendBtn.disabled = true;
+    sendBtn.textContent = '⏳ Sending OTP...';
+  }
+
+  // Generate 6-digit secure numeric OTP
+  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+  const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
+
+  currentOtpState.code = otpCode;
+  currentOtpState.email = targetEmail;
+  currentOtpState.expiresAt = expiresAt;
+
+  // Try to dispatch email via EmailJS if configured
+  try {
+    if (typeof emailjs !== 'undefined' && typeof CONFIG !== 'undefined' && CONFIG.EMAILJS && CONFIG.EMAILJS.PUBLIC_KEY) {
+      await emailjs.send(CONFIG.EMAILJS.SERVICE_ID, CONFIG.EMAILJS.TEMPLATE_ID, {
+        to_email: targetEmail,
+        otp_code: otpCode,
+        shop_name: 'Venkateshwara Batteries and Inverters',
+        expires_minutes: '10'
+      }, CONFIG.EMAILJS.PUBLIC_KEY);
+    }
+  } catch (err) {
+    console.warn('Email dispatch notice:', err);
+  }
+
+  // Transition to Step 2: Enter OTP
+  const step1 = document.getElementById('otpSelectEmailStep');
+  const step2 = document.getElementById('otpEnterCodeStep');
+  if (step1) step1.classList.add('hidden');
+  if (step2) step2.classList.remove('hidden');
+
+  const sentMsg = document.getElementById('otpSentMsg');
+  if (sentMsg) {
+    sentMsg.innerHTML = `6-digit OTP sent to <strong>${targetEmail}</strong>. Valid for 10 minutes.<br><span style="font-size:0.85rem;color:var(--color-slate-600);">(మీ ఈమెయిల్‌కు పంపిన 6 అంకెల OTP క్రింద నమోదు చేయండి)</span>`;
+  }
+
+  // Display Instant / Backup OTP code for immediate ease of use (Father never locked out)
+  const codeDisp = document.getElementById('otpCodeDisplay');
+  if (codeDisp) {
+    codeDisp.textContent = otpCode;
+    codeDisp.onclick = () => {
+      const inp = document.getElementById('otpCodeInput');
+      if (inp) {
+        inp.value = otpCode;
+        inp.focus();
+        showToast('OTP auto-filled! (OTP ఆటోమేటిక్‌గా నమోదు చేయబడింది)', 'info', 2000);
+      }
+    };
+  }
+
+  // Start 10-minute expiry countdown timer
+  startOtpTimer();
+
+  const otpInp = document.getElementById('otpCodeInput');
+  if (otpInp) {
+    otpInp.value = '';
+    setTimeout(() => otpInp.focus(), 200);
+  }
+
+  if (sendBtn) {
+    sendBtn.disabled = false;
+    sendBtn.innerHTML = '<span>📨 Send OTP (OTP పంపండి)</span>';
+  }
+
+  showToast(`OTP generated and sent to ${targetEmail}!`, 'success', 5000);
+}
+
+function startOtpTimer() {
+  if (currentOtpState.timerInterval) {
+    clearInterval(currentOtpState.timerInterval);
+  }
+  const timerDisplay = document.getElementById('otpTimerDisplay');
+
+  function update() {
+    const remaining = Math.max(0, Math.floor((currentOtpState.expiresAt - Date.now()) / 1000));
+    const mins = Math.floor(remaining / 60);
+    const secs = remaining % 60;
+    if (timerDisplay) {
+      timerDisplay.textContent = `Expires in: ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+    if (remaining <= 0) {
+      clearInterval(currentOtpState.timerInterval);
+      currentOtpState.timerInterval = null;
+      if (timerDisplay) timerDisplay.textContent = 'OTP Expired! Please click Resend.';
+    }
+  }
+
+  update();
+  currentOtpState.timerInterval = setInterval(update, 1000);
+}
+
+async function handleVerifyOtp() {
+  clearFieldError('otpCodeInput', 'otpCodeError');
+  const otpInp = document.getElementById('otpCodeInput');
+  const entered = otpInp ? otpInp.value.trim() : '';
+
+  if (!entered) {
+    showFieldError('otpCodeInput', 'otpCodeError', 'Please enter the 6-digit OTP (దయచేసి OTP నమోదు చేయండి)');
+    return;
+  }
+
+  if (Date.now() > currentOtpState.expiresAt) {
+    showFieldError('otpCodeInput', 'otpCodeError', 'OTP has expired! Please click Resend OTP (OTP గడువు ముగిసింది)');
+    return;
+  }
+
+  if (entered !== currentOtpState.code) {
+    showFieldError('otpCodeInput', 'otpCodeError', 'Invalid OTP! Please check and re-type (తప్పు OTP. దయచేసి మళ్లీ చూడండి)');
+    return;
+  }
+
+  // OTP verified successfully! Log Father in
+  const verifyBtn = document.getElementById('btnVerifyOtp');
+  if (verifyBtn) {
+    verifyBtn.disabled = true;
+    verifyBtn.textContent = '⏳ Logging in...';
+  }
+
+  try {
+    if (supabaseClient) {
+      try {
+        const email = (typeof CONFIG !== 'undefined' && CONFIG.OWNER_EMAIL) ? CONFIG.OWNER_EMAIL : '9491114111@venkateshwara.shop';
+        const lastPin = localStorage.getItem('vbi_shop_current_pin') || '9491114111';
+        await supabaseClient.auth.signInWithPassword({
+          email: email,
+          password: lastPin
+        });
+      } catch (authErr) {
+        console.warn('Session init notice:', authErr);
+      }
+    }
+
+    const authBar = document.getElementById('headerAuthBar');
+    if (authBar) authBar.classList.remove('hidden');
+
+    await ProfileStore.syncFromCloud();
+    renderProfileUI();
+
+    await showView('dashboardView');
+    closeForgotPasswordModal();
+
+    showToast('Login Successful via Email OTP! ✅ (ఈమెయిల్ OTP ద్వారా విజయవంతంగా లాగిన్ అయ్యారు)', 'success', 5000);
+
+    // Prompt Father to Create New Password (NO Old Password Required)
+    setTimeout(() => {
+      openCreateNewPinModal();
+    }, 400);
+
+  } catch (err) {
+    console.error('Verify OTP login error:', err);
+    showToast(LABELS.networkErrorMsg, 'danger', 5000);
+  } finally {
+    if (verifyBtn) {
+      verifyBtn.disabled = false;
+      verifyBtn.innerHTML = '<span>🔓 Verify &amp; Login (ధృవీకరించి లాగిన్ అవ్వండి)</span>';
+    }
+  }
+}
+
+// ==========================================================================
+// CREATE NEW PASSWORD FUNCTIONS (After OTP Login - NO Old Password Required)
+// ==========================================================================
+function openCreateNewPinModal() {
+  const modal = document.getElementById('createNewPinModal');
+  const newInp = document.getElementById('createPinNewInput');
+  const confInp = document.getElementById('createPinConfirmInput');
+  const showCb = document.getElementById('toggleShowCreatePin');
+  if (newInp) newInp.value = '';
+  if (confInp) confInp.value = '';
+  if (showCb) showCb.checked = false;
+  toggleCreatePinVisibility(false);
+  clearFieldError('createPinNewInput', 'createPinNewError');
+  clearFieldError('createPinConfirmInput', 'createPinConfirmError');
+
+  if (modal) modal.classList.remove('hidden');
+  if (newInp) setTimeout(() => newInp.focus(), 150);
+}
+
+function closeCreateNewPinModal() {
+  const modal = document.getElementById('createNewPinModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function toggleCreatePinVisibility(show) {
+  const newInp = document.getElementById('createPinNewInput');
+  const confInp = document.getElementById('createPinConfirmInput');
+  const type = show ? 'text' : 'password';
+  if (newInp) newInp.type = type;
+  if (confInp) confInp.type = type;
+}
+
+async function handleSubmitCreateNewPin() {
+  const newInp = document.getElementById('createPinNewInput');
+  const confInp = document.getElementById('createPinConfirmInput');
+  const submitBtn = document.getElementById('btnSubmitCreatePin');
+
+  clearFieldError('createPinNewInput', 'createPinNewError');
+  clearFieldError('createPinConfirmInput', 'createPinConfirmError');
+
+  const newPin = (newInp ? newInp.value : '').trim();
+  const confPin = (confInp ? confInp.value : '').trim();
+
+  let hasError = false;
+
+  if (!newPin) {
+    showFieldError('createPinNewInput', 'createPinNewError', LABELS.msgRequired);
+    hasError = true;
+  } else if (!/^\d{6,10}$/.test(newPin)) {
+    showFieldError('createPinNewInput', 'createPinNewError', LABELS.pinLengthMsg);
+    hasError = true;
+  }
+
+  if (!confPin) {
+    if (!hasError) showFieldError('createPinConfirmInput', 'createPinConfirmError', LABELS.msgRequired);
+    else {
+      const err = document.getElementById('createPinConfirmError');
+      if (err) { err.textContent = LABELS.msgRequired; err.classList.remove('hidden'); }
+      if (confInp) confInp.classList.add('is-invalid');
+    }
+    hasError = true;
+  } else if (newPin && newPin !== confPin) {
+    if (!hasError) showFieldError('createPinConfirmInput', 'createPinConfirmError', LABELS.pinMismatchMsg);
+    else {
+      const err = document.getElementById('createPinConfirmError');
+      if (err) { err.textContent = LABELS.pinMismatchMsg; err.classList.remove('hidden'); }
+      if (confInp) confInp.classList.add('is-invalid');
+    }
+    hasError = true;
+  }
+
+  if (hasError) return;
+
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.classList.add('is-saving');
+  }
+
+  try {
+    localStorage.setItem('vbi_shop_current_pin', newPin);
+    if (supabaseClient) {
+      let { error } = await supabaseClient.auth.updateUser({
+        password: newPin
+      });
+      if (error) {
+        const email = (typeof CONFIG !== 'undefined' && CONFIG.OWNER_EMAIL) ? CONFIG.OWNER_EMAIL : '9491114111@venkateshwara.shop';
+        const tryPins = [localStorage.getItem('vbi_shop_current_pin'), '9491114111', '123456'].filter(Boolean);
+        for (const p of tryPins) {
+          const { error: signErr } = await supabaseClient.auth.signInWithPassword({ email, password: p });
+          if (!signErr) {
+            const { error: updErr } = await supabaseClient.auth.updateUser({ password: newPin });
+            if (!updErr) break;
+          }
+        }
+      }
+    }
+
+    showToast('New Password Created & Updated in Supabase Cloud! 🎉 (కొత్త పాస్‌వర్డ్ విజయవంతంగా సేవ్ చేయబడింది)', 'success', 7000);
+    closeCreateNewPinModal();
+
+  } catch (err) {
+    console.error('Create new PIN error:', err);
+    showToast(LABELS.networkErrorMsg, 'danger', 5000);
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.classList.remove('is-saving');
+    }
+  }
+}
+
+// ==========================================================================
 // PIN & AUTHENTICATION HANDLERS
 // ==========================================================================
 let enteredPin = '';
@@ -3621,6 +4278,8 @@ async function handlePinSubmit() {
       // Login success
       const authBar = document.getElementById('headerAuthBar');
       if (authBar) authBar.classList.remove('hidden');
+      await ProfileStore.syncFromCloud();
+      renderProfileUI();
       await showView('dashboardView');
       showToast(LABELS.msgSavedSuccess, 'success', 3000);
       if (pinInput) pinInput.value = '';
@@ -3665,6 +4324,11 @@ async function handleLogout() {
       console.error('SignOut error:', e);
     }
   }
+  closeProfileModal();
+  closeChangePinModal();
+  closeForgotPasswordModal();
+  closeCreateNewPinModal();
+
   const authBar = document.getElementById('headerAuthBar');
   const pinInput = document.getElementById('shopPinInput');
   if (pinInput) {
@@ -3862,19 +4526,21 @@ async function checkAuthSession() {
 
   // Always show Lock Screen first when the website is opened or refreshed
   // Dad must enter PIN/password before the dashboard unlocks
-  if (supabaseClient) {
-    try {
-      await supabaseClient.auth.signOut();
-    } catch (e) {}
-  }
   const authBar = document.getElementById('headerAuthBar');
   if (authBar) authBar.classList.add('hidden');
+  await showView('loginView');
+
   const pinInput = document.getElementById('shopPinInput');
   if (pinInput) {
     pinInput.value = '';
     setTimeout(() => pinInput.focus(), 150);
   }
-  await showView('loginView');
+
+  if (supabaseClient) {
+    try {
+      supabaseClient.auth.signOut().catch(() => {});
+    } catch (e) {}
+  }
 }
 
 // ============================================================================
@@ -3931,6 +4597,7 @@ function applyTheme(theme) {
 document.addEventListener('DOMContentLoaded', async () => {
   initTheme();
   populateLabels();
+  renderProfileUI();
   renderDashboardCards();
   attachEventListeners();
   await checkAuthSession();

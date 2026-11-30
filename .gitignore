@@ -2,6 +2,7 @@
 site.zip
 *.tmp
 *.log
+.vercel
 
 # OS metadata
 .DS_Store

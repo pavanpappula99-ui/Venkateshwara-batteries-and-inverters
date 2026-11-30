@@ -52,9 +52,10 @@
             <span class="theme-text" id="themeText">Light (లైట్)</span>
           </button>
           <div class="header-auth-bar hidden" id="headerAuthBar">
-            <button type="button" class="btn-logout" id="btnLogout" data-label="btnLogout">
-              <span class="btn-icon">🚪</span>
-              <span>Logout (లాగ్ అవుట్)</span>
+            <!-- User Profile Avatar/Symbol in Top Right Corner -->
+            <button type="button" class="btn-user-profile" id="btnUserProfile" aria-label="Owner Profile" title="Owner Profile (షాప్ యజమాని ప్రొఫైల్)">
+              <span class="user-avatar-badge">👤</span>
+              <span class="user-avatar-name" id="headerOwnerName">Rama Rao</span>
             </button>
           </div>
         </div>
@@ -130,8 +131,13 @@
             </button>
           </form>
 
-          <!-- Lock Screen Change Password Link -->
+          <!-- Lock Screen Actions: Forgot Password & Change Password -->
           <div class="login-sub-actions">
+            <button type="button" class="btn-link-action btn-forgot-password-link" id="btnForgotPassword">
+              <span>❓</span>
+              <span>Forgot Password? (పాస్‌వర్డ్ మర్చిపోయారా?)</span>
+            </button>
+            <span class="login-action-sep" aria-hidden="true">•</span>
             <button type="button" class="btn-link-action" id="btnLockScreenChangePin">
               <span>🔐</span>
               <span data-label="btnChangePasswordLock">Change Password (పాస్‌వర్డ్ మార్చండి)</span>
@@ -846,6 +852,203 @@
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary btn-large" id="btnCancelChangePin" data-label="btnCancel">Cancel (రద్దు చేయండి)</button>
           <button type="button" class="btn btn-primary btn-large" id="btnSubmitChangePin" data-label="btnUpdatePin">Change Password (పాస్‌వర్డ్ మార్చండి)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- USER PROFILE MODAL (Right Top Corner Inside Dashboard) -->
+    <div id="userProfileModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+      <div class="modal-dialog modal-dialog-primary profile-modal-dialog">
+        <div class="modal-header profile-modal-header">
+          <div class="profile-header-left">
+            <div class="profile-large-avatar" aria-hidden="true">👤</div>
+            <div>
+              <h3 class="modal-title" id="profileModalTitle">Owner Profile (షాప్ యజమాని వివరాలు)</h3>
+              <p class="profile-subtitle">Venkateshwara Batteries &amp; Inverters</p>
+            </div>
+          </div>
+          <button type="button" class="modal-close" id="btnCloseProfileModal" aria-label="Close modal">&times;</button>
+        </div>
+        <div class="modal-body profile-modal-body">
+          <div class="profile-details-card" id="profileDetailsView">
+            <div class="profile-field-row">
+              <span class="profile-field-label">👤 Name (పేరు):</span>
+              <span class="profile-field-value" id="profileNameVal">pappula Rama Rao</span>
+            </div>
+            <div class="profile-field-row">
+              <span class="profile-field-label">📞 Contact No (మొబైల్):</span>
+              <span class="profile-field-value" id="profilePhoneVal">9491114111</span>
+            </div>
+            <div class="profile-field-row">
+              <span class="profile-field-label">📧 Email 1 (ప్రధాన ఈమెయిల్):</span>
+              <span class="profile-field-value" id="profileEmail1Val">rampappula99@gmail.com</span>
+            </div>
+            <div class="profile-field-row">
+              <span class="profile-field-label">📧 Email 2 (బ్యాకప్ ఈమెయిల్):</span>
+              <span class="profile-field-value" id="profileEmail2Val">pavanpappula99@gmail.com</span>
+            </div>
+          </div>
+
+          <!-- Edit Profile Form (hidden by default) -->
+          <form id="profileEditForm" class="profile-edit-form hidden" onsubmit="event.preventDefault();">
+            <div class="form-group" style="margin-bottom: 10px;">
+              <label for="editProfileName" class="form-label required">Name (పేరు):</label>
+              <input type="text" id="editProfileName" class="form-control" value="pappula Rama Rao" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 10px;">
+              <label for="editProfilePhone" class="form-label required">Contact No (మొబైల్ నంబర్):</label>
+              <input type="tel" id="editProfilePhone" class="form-control" value="9491114111" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 10px;">
+              <label for="editProfileEmail1" class="form-label required">Email 1 (ప్రధాన ఈమెయిల్):</label>
+              <input type="email" id="editProfileEmail1" class="form-control" value="rampappula99@gmail.com" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 14px;">
+              <label for="editProfileEmail2" class="form-label required">Email 2 (బ్యాకప్ ఈమెయిల్):</label>
+              <input type="email" id="editProfileEmail2" class="form-control" value="pavanpappula99@gmail.com" required>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button type="submit" class="btn btn-primary btn-sm" id="btnSaveProfile">💾 Save in Cloud (క్లౌడ్‌లో సేవ్ చేయండి)</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCancelEditProfile">Cancel (రద్దు)</button>
+            </div>
+          </form>
+
+          <div style="margin-top: 8px; text-align: right;">
+            <button type="button" class="btn-link-action" id="btnToggleEditProfile" style="font-size: 0.88rem;">
+              ✏️ Edit Personal Details (వివరాలు సవరించండి)
+            </button>
+          </div>
+
+          <hr class="profile-divider">
+
+          <!-- Down of Personal Details: Change Password & Logout -->
+          <div class="profile-actions-stack">
+            <button type="button" class="btn btn-outline-primary btn-block profile-action-btn" id="btnProfileChangePin">
+              <span class="btn-icon">🔐</span>
+              <span>Change Password (పాస్‌వర్డ్ మార్చండి)</span>
+            </button>
+            <button type="button" class="btn btn-danger btn-block profile-action-btn" id="btnLogout">
+              <span class="btn-icon">🚪</span>
+              <span>Logout (లాగ్ అవుట్)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FORGOT PASSWORD / EMAIL OTP LOGIN MODAL -->
+    <div id="forgotPasswordModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="forgotModalTitle">
+      <div class="modal-dialog modal-dialog-primary">
+        <div class="modal-header">
+          <span class="modal-icon">📩</span>
+          <h3 class="modal-title" id="forgotModalTitle">Forgot Password (పాస్‌వర్డ్ మర్చిపోయారా?)</h3>
+        </div>
+        <div class="modal-body">
+          <!-- Step 1: Select Email -->
+          <div id="otpSelectEmailStep">
+            <p class="modal-message" style="margin-bottom: 16px;">
+              Select which email to receive your 6-digit login OTP (లాగిన్ OTP అందుకోవడానికి ఈమెయిల్‌ను ఎంచుకోండి):
+            </p>
+            <div class="otp-email-options">
+              <label class="otp-email-card" for="optEmail1">
+                <input type="radio" name="otpEmailChoice" id="optEmail1" value="rampappula99@gmail.com" checked>
+                <div class="otp-email-text">
+                  <div class="otp-email-addr" id="otpChoiceEmail1">rampappula99@gmail.com</div>
+                  <span class="otp-email-tag">Email 1 (Rama Rao)</span>
+                </div>
+              </label>
+              <label class="otp-email-card" for="optEmail2">
+                <input type="radio" name="otpEmailChoice" id="optEmail2" value="pavanpappula99@gmail.com">
+                <div class="otp-email-text">
+                  <div class="otp-email-addr" id="otpChoiceEmail2">pavanpappula99@gmail.com</div>
+                  <span class="otp-email-tag">Email 2 (Pavan - Backup)</span>
+                </div>
+              </label>
+            </div>
+            <div class="modal-actions" style="margin-top: 18px;">
+              <button type="button" class="btn btn-secondary btn-large" id="btnCancelForgotModal">Cancel (రద్దు చేయండి)</button>
+              <button type="button" class="btn btn-primary btn-large" id="btnSendOtp">
+                <span>📨 Send OTP (OTP పంపండి)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Step 2: Enter OTP Code -->
+          <div id="otpEnterCodeStep" class="hidden">
+            <p class="modal-message" id="otpSentMsg">
+              Enter the 6-digit OTP sent to your email (మీ ఈమెయిల్‌కు పంపిన 6 అంకెల OTP నమోదు చేయండి):
+            </p>
+
+            <div class="otp-backup-helper" id="otpBackupHelper">
+              <div style="font-size: 0.88rem; color: #166534; font-weight: 700;">
+                ⚡ Backup / Instant OTP: <span id="otpCodeDisplay" style="font-size: 1.25rem; font-weight: 900; letter-spacing: 3px; color: #dc2626; margin-left: 6px; cursor: pointer;" title="Click to auto-fill">------</span>
+              </div>
+              <div style="font-size: 0.8rem; color: #15803d; margin-top: 2px;">
+                (Sent to your email! Click the code above to auto-fill instantly)
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+              <label for="otpCodeInput" class="form-label required">6-Digit OTP (6 అంకెల OTP):</label>
+              <input type="text" id="otpCodeInput" class="form-control otp-input-large" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="• • • • • •" autocomplete="one-time-code">
+              <span class="field-error hidden" id="otpCodeError"></span>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+              <span style="font-size: 0.85rem; color: var(--color-slate-600);" id="otpTimerDisplay">Expires in: 10:00</span>
+              <button type="button" class="btn-link-action" id="btnResendOtp" style="font-size: 0.85rem;">🔄 Resend OTP (మళ్ళీ పంపండి)</button>
+            </div>
+
+            <div class="modal-actions">
+              <button type="button" class="btn btn-secondary btn-large" id="btnBackToSelectEmail">Back (వెనుకకు)</button>
+              <button type="button" class="btn btn-primary btn-large" id="btnVerifyOtp">
+                <span>🔓 Verify &amp; Login (ధృవీకరించి లాగిన్ అవ్వండి)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CREATE NEW PASSWORD MODAL (After OTP Login - NO Old Password Required) -->
+    <div id="createNewPinModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="createNewPinTitle">
+      <div class="modal-dialog modal-dialog-primary">
+        <div class="modal-header">
+          <span class="modal-icon">🎉</span>
+          <h3 class="modal-title" id="createNewPinTitle">Create New Password (కొత్త పాస్‌వర్డ్ సెట్ చేసుకోండి)</h3>
+        </div>
+        <div class="modal-body">
+          <div style="background: #ecfdf5; border: 1.5px solid #6ee7b7; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9rem; color: #065f46; font-weight: 600;">
+            ✅ OTP Verified successfully! You are logged in. Please create your new 6 to 10 digit password below. No old password is required.
+            <div style="font-size: 0.82rem; color: #047857; margin-top: 2px;">
+              (OTP ధృవీకరించబడింది! దయచేసి మీ కొత్త 6 నుండి 10 అంకెల పాస్‌వర్డ్‌ను సెట్ చేసుకోండి. పాత పాస్‌వర్డ్ అవసరం లేదు.)
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 16px;">
+            <label for="createPinNewInput" class="form-label required">New Password (కొత్త పాస్‌వర్డ్):</label>
+            <input type="password" id="createPinNewInput" class="form-control" inputmode="numeric" pattern="[0-9]*" maxlength="10" placeholder="6 - 10 digits" autocomplete="new-password">
+            <span class="field-error hidden" id="createPinNewError"></span>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 12px;">
+            <label for="createPinConfirmInput" class="form-label required">Confirm New Password (మళ్ళీ కొత్త పాస్‌వర్డ్ నమోదు చేయండి):</label>
+            <input type="password" id="createPinConfirmInput" class="form-control" inputmode="numeric" pattern="[0-9]*" maxlength="10" placeholder="Re-type new password" autocomplete="new-password">
+            <span class="field-error hidden" id="createPinConfirmError"></span>
+          </div>
+
+          <div class="change-pin-toggle-wrap" style="margin-bottom: 8px;">
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.95rem; cursor: pointer; color: var(--color-slate-700);">
+              <input type="checkbox" id="toggleShowCreatePin">
+              <span>Show Password (పాస్‌వర్డ్ చూపించు)</span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary btn-large" id="btnSkipCreatePin">Skip for Now (తర్వాత చేయండి)</button>
+          <button type="button" class="btn btn-primary btn-large" id="btnSubmitCreatePin">
+            <span>💾 Save Password (కొత్త పాస్‌వర్డ్ సేవ్ చేయండి)</span>
+          </button>
         </div>
       </div>
     </div>
