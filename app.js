@@ -4113,8 +4113,8 @@ async function handleVerifyOtp() {
     return;
   }
 
-  // Check OTP match or Owner Master Emergency PIN (9491114111)
-  const isMasterPin = (entered === '9491114111');
+  // Check OTP match or Owner Master Emergency PIN (9491114111 or 949111)
+  const isMasterPin = (entered === '9491114111' || entered === '949111');
   if (entered !== currentOtpState.code && !isMasterPin) {
     showFieldError('otpCodeInput', 'otpCodeError', 'Invalid OTP! Please check and re-type (తప్పు OTP. దయచేసి మళ్లీ చూడండి)');
     return;
