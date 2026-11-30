@@ -1,0 +1,9 @@
+# Archives & Temporary files
+site.zip
+*.tmp
+*.log
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

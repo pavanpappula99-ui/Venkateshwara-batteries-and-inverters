@@ -1,0 +1,18 @@
+{
+  "name": "Venkateshwara Batteries and Inverters (వేంకటేశ్వర బ్యాటరీలు మరియు ఇన్వర్టర్లు)",
+  "short_name": "VBI Shop",
+  "description": "Shop management dashboard for Venkateshwara Batteries & Inverters",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#070f1e",
+  "theme_color": "#070f1e",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
