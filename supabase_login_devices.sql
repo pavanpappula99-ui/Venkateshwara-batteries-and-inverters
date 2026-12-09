@@ -16,17 +16,25 @@ CREATE TABLE IF NOT EXISTS public.login_devices (
     latitude NUMERIC,
     longitude NUMERIC,
     login_method TEXT DEFAULT 'Password',
+    status TEXT NOT NULL DEFAULT 'logged_in' CHECK (status IN ('logged_in', 'logged_out')),
     is_active BOOLEAN NOT NULL DEFAULT true,
     login_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     last_active_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     logged_out_at TIMESTAMPTZ
 );
 
+-- Ensure status column exists if table was already created earlier
+ALTER TABLE public.login_devices
+ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'logged_in';
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_login_devices_device_id
 ON public.login_devices (device_id);
 
 CREATE INDEX IF NOT EXISTS idx_login_devices_is_active
 ON public.login_devices (is_active);
+
+CREATE INDEX IF NOT EXISTS idx_login_devices_status
+ON public.login_devices (status);
 
 -- Row Level Security (RLS)
 ALTER TABLE public.login_devices ENABLE ROW LEVEL SECURITY;

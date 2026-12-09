@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS public.login_devices (
     latitude NUMERIC,
     longitude NUMERIC,
     login_method TEXT DEFAULT 'Password',
+    status TEXT NOT NULL DEFAULT 'logged_in' CHECK (status IN ('logged_in', 'logged_out')),
     is_active BOOLEAN NOT NULL DEFAULT true,
     login_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     last_active_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
@@ -179,6 +180,9 @@ ON public.login_devices (device_id);
 
 CREATE INDEX IF NOT EXISTS idx_login_devices_is_active
 ON public.login_devices (is_active);
+
+CREATE INDEX IF NOT EXISTS idx_login_devices_status
+ON public.login_devices (status);
 
 -- ROW LEVEL SECURITY (RLS) POLICIES
 ALTER TABLE customers ENABLE ROW LEVEL SECURITY;

@@ -1104,6 +1104,65 @@ const DeviceSessionStore = {
       (/login_devices/i.test(msg) && /does not exist|schema cache|not found/i.test(msg));
   },
 
+  _isMissingStatusColError(err) {
+    if (!err) return false;
+    const msg = String(err.message || err.details || '');
+    return (err.code === '42703' || err.code === 'PGRST204') && /status/i.test(msg);
+  },
+
+  async _upsertLoginRowToSupabase(payload) {
+    const attemptUpsert = async (row) => {
+      const { error } = await supabaseClient
+        .from('login_devices')
+        .upsert([row], { onConflict: 'device_id' });
+      return error;
+    };
+
+    let rowToSave = { ...payload };
+    let error = await attemptUpsert(rowToSave);
+
+    if (error && this._isMissingStatusColError(error)) {
+      const { status, ...withoutStatus } = rowToSave;
+      rowToSave = withoutStatus;
+      error = await attemptUpsert(rowToSave);
+    }
+
+    // If table was created without UNIQUE constraint on device_id (Postgres 42P10), update-or-insert manually
+    if (error && (error.code === '42P10' || /ON CONFLICT/i.test(String(error.message || '')))) {
+      const { data: existing } = await supabaseClient
+        .from('login_devices')
+        .select('id')
+        .eq('device_id', rowToSave.device_id)
+        .maybeSingle();
+
+      if (existing && existing.id) {
+        const res = await supabaseClient
+          .from('login_devices')
+          .update(rowToSave)
+          .eq('id', existing.id);
+        error = res.error;
+      } else {
+        const res = await supabaseClient
+          .from('login_devices')
+          .insert([rowToSave]);
+        error = res.error;
+      }
+    }
+
+    return error;
+  },
+
+  async _updateDeviceRowsInSupabase(updateFields, matchFn) {
+    let fields = { ...updateFields };
+    let res = await matchFn(supabaseClient.from('login_devices').update(fields));
+    if (res.error && this._isMissingStatusColError(res.error)) {
+      const { status, ...withoutStatus } = fields;
+      fields = withoutStatus;
+      res = await matchFn(supabaseClient.from('login_devices').update(fields));
+    }
+    return res.error;
+  },
+
   _formatLocationParts(city, region, country) {
     const seen = [];
     [city, region, country].forEach(part => {
@@ -1231,6 +1290,7 @@ const DeviceSessionStore = {
       latitude: loc.latitude,
       longitude: loc.longitude,
       login_method: loginMethod,
+      status: 'logged_in',
       is_active: true,
       login_at: nowIso,
       last_active_at: nowIso,
@@ -1242,9 +1302,7 @@ const DeviceSessionStore = {
 
     if (supabaseClient) {
       try {
-        const { error } = await supabaseClient
-          .from('login_devices')
-          .upsert([payload], { onConflict: 'device_id' });
+        const error = await this._upsertLoginRowToSupabase(payload);
 
         if (!error) {
           this.tableMissing = false;
@@ -1267,7 +1325,7 @@ const DeviceSessionStore = {
 
   async fetchAllDevices() {
     if (!supabaseClient) {
-      const cached = this._readLocalCache();
+      const cached = this._readLocalCache().filter(d => d && Boolean(d.is_active) && d.status !== 'logged_out');
       return { devices: cached, usingFallback: false };
     }
 
@@ -1275,14 +1333,14 @@ const DeviceSessionStore = {
       const { data, error } = await supabaseClient
         .from('login_devices')
         .select('*')
-        .order('is_active', { ascending: false })
+        .eq('is_active', true)
         .order('last_active_at', { ascending: false });
 
       if (!error) {
         this.tableMissing = false;
-        const list = data || [];
-        this._writeLocalCache(list);
-        return { devices: list, usingFallback: false };
+        const activeOnly = (data || []).filter(d => Boolean(d.is_active) && d.status !== 'logged_out');
+        this._writeLocalCache(activeOnly);
+        return { devices: activeOnly, usingFallback: false };
       }
 
       if (this._isTableMissingError(error)) {
@@ -1291,26 +1349,31 @@ const DeviceSessionStore = {
         const fallback = (user && user.user_metadata && Array.isArray(user.user_metadata.login_devices_fallback))
           ? [...user.user_metadata.login_devices_fallback]
           : this._readLocalCache();
-        fallback.sort((a, b) => {
-          if (Boolean(a.is_active) !== Boolean(b.is_active)) return a.is_active ? -1 : 1;
-          return new Date(b.last_active_at || 0) - new Date(a.last_active_at || 0);
-        });
-        return { devices: fallback, usingFallback: true };
+        const activeOnly = fallback
+          .filter(d => d && Boolean(d.is_active) && d.status !== 'logged_out')
+          .sort((a, b) => new Date(b.last_active_at || 0) - new Date(a.last_active_at || 0));
+        return { devices: activeOnly, usingFallback: true };
       }
 
-      return { devices: this._readLocalCache(), usingFallback: this.tableMissing };
+      console.warn('fetchAllDevices Supabase error:', error);
+      const cached = this._readLocalCache().filter(d => d && Boolean(d.is_active) && d.status !== 'logged_out');
+      return { devices: cached, usingFallback: this.tableMissing };
     } catch (e) {
       console.error('fetchAllDevices error:', e);
-      return { devices: this._readLocalCache(), usingFallback: this.tableMissing };
+      const cached = this._readLocalCache().filter(d => d && Boolean(d.is_active) && d.status !== 'logged_out');
+      return { devices: cached, usingFallback: this.tableMissing };
     }
   },
 
-  async markDeviceLoggedOut(targetDeviceId) {
-    const id = targetDeviceId || this.getDeviceId();
+  async logoutDevicesByIds(deviceIds) {
+    const ids = Array.isArray(deviceIds) ? deviceIds.filter(Boolean) : [deviceIds].filter(Boolean);
+    if (ids.length === 0) return true;
     const nowIso = new Date().toISOString();
 
     this._writeLocalCache(
-      this._readLocalCache().map(d => d.device_id === id ? { ...d, is_active: false, logged_out_at: nowIso } : d)
+      this._readLocalCache().map(d => ids.includes(d.device_id)
+        ? { ...d, is_active: false, status: 'logged_out', logged_out_at: nowIso }
+        : d)
     );
 
     if (!supabaseClient) return true;
@@ -1318,10 +1381,10 @@ const DeviceSessionStore = {
     try {
       let useFallback = this.tableMissing;
       if (!useFallback) {
-        const { error } = await supabaseClient
-          .from('login_devices')
-          .update({ is_active: false, logged_out_at: nowIso })
-          .eq('device_id', id);
+        const error = await this._updateDeviceRowsInSupabase(
+          { is_active: false, status: 'logged_out', logged_out_at: nowIso },
+          (q) => q.in('device_id', ids)
+        );
 
         if (error && this._isTableMissingError(error)) {
           this.tableMissing = true;
@@ -1331,14 +1394,21 @@ const DeviceSessionStore = {
 
       if (useFallback) {
         await this._syncFallbackMetadata(list =>
-          list.map(d => d.device_id === id ? { ...d, is_active: false, logged_out_at: nowIso } : d)
+          list.map(d => ids.includes(d.device_id)
+            ? { ...d, is_active: false, status: 'logged_out', logged_out_at: nowIso }
+            : d)
         );
       }
       return true;
     } catch (e) {
-      console.warn('markDeviceLoggedOut warning:', e);
+      console.warn('logoutDevicesByIds warning:', e);
       return false;
     }
+  },
+
+  async markDeviceLoggedOut(targetDeviceId) {
+    const id = targetDeviceId || this.getDeviceId();
+    return this.logoutDevicesByIds([id]);
   },
 
   async logoutAllDevices() {
@@ -1347,16 +1417,16 @@ const DeviceSessionStore = {
     const nowIso = new Date().toISOString();
 
     this._writeLocalCache(
-      this._readLocalCache().map(d => ({ ...d, is_active: false, logged_out_at: nowIso }))
+      this._readLocalCache().map(d => ({ ...d, is_active: false, status: 'logged_out', logged_out_at: nowIso }))
     );
 
     if (supabaseClient) {
       if (!this.tableMissing) {
         try {
-          const { error } = await supabaseClient
-            .from('login_devices')
-            .update({ is_active: false, logged_out_at: nowIso })
-            .eq('is_active', true);
+          const error = await this._updateDeviceRowsInSupabase(
+            { is_active: false, status: 'logged_out', logged_out_at: nowIso },
+            (q) => q.eq('is_active', true)
+          );
 
           if (error && this._isTableMissingError(error)) {
             this.tableMissing = true;
@@ -1370,7 +1440,12 @@ const DeviceSessionStore = {
       try {
         const { data: { user } } = await supabaseClient.auth.getUser();
         const existingFallback = (user && user.user_metadata && Array.isArray(user.user_metadata.login_devices_fallback))
-          ? user.user_metadata.login_devices_fallback.map(d => ({ ...d, is_active: false, logged_out_at: nowIso }))
+          ? user.user_metadata.login_devices_fallback.map(d => ({
+              ...d,
+              is_active: false,
+              status: 'logged_out',
+              logged_out_at: nowIso
+            }))
           : [];
         await supabaseClient.auth.updateUser({
           data: {
@@ -1492,12 +1567,12 @@ const DeviceSessionStore = {
       if (!this.tableMissing) {
         const { data: row, error: rowErr } = await supabaseClient
           .from('login_devices')
-          .select('is_active')
+          .select('*')
           .eq('device_id', myDeviceId)
           .maybeSingle();
 
         if (!rowErr) {
-          if (row && row.is_active === false) {
+          if (row && (row.is_active === false || row.status === 'logged_out')) {
             await forceRemoteLogoutCleanup();
             return;
           }
@@ -1519,7 +1594,7 @@ const DeviceSessionStore = {
         const meta = data.user.user_metadata || {};
         const fallbackList = Array.isArray(meta.login_devices_fallback) ? meta.login_devices_fallback : [];
         const myEntry = fallbackList.find(d => d.device_id === myDeviceId);
-        if (myEntry && (myEntry.is_active === false || (this.currentSessionToken && myEntry.session_token && myEntry.session_token !== this.currentSessionToken))) {
+        if (myEntry && (myEntry.is_active === false || myEntry.status === 'logged_out' || (this.currentSessionToken && myEntry.session_token && myEntry.session_token !== this.currentSessionToken))) {
           await forceRemoteLogoutCleanup();
           return;
         }
@@ -4235,6 +4310,24 @@ function attachEventListeners() {
     });
   }
 
+  const selectAllDevicesCb = document.getElementById('selectAllDevicesCheckbox');
+  if (selectAllDevicesCb) {
+    selectAllDevicesCb.addEventListener('change', (e) => {
+      const checked = Boolean(e.target.checked);
+      document.querySelectorAll('#loggedInDevicesList .device-select-checkbox').forEach(cb => {
+        cb.checked = checked;
+        const card = cb.closest('.device-card');
+        if (card) card.classList.toggle('is-selected', checked);
+      });
+      updateSelectedDevicesControls();
+    });
+  }
+
+  const btnLogoutSelectedDevices = document.getElementById('btnLogoutSelectedDevices');
+  if (btnLogoutSelectedDevices) {
+    btnLogoutSelectedDevices.addEventListener('click', handleLogoutSelectedDevices);
+  }
+
   // Logout All Devices Confirmation Modal Listeners
   const btnCancelLogoutAll = document.getElementById('btnCancelLogoutAll');
   if (btnCancelLogoutAll) btnCancelLogoutAll.addEventListener('click', closeLogoutAllConfirmModal);
@@ -5371,7 +5464,12 @@ async function handlePinSubmit() {
       });
 
       if (error) {
-        showLoginAlert(LABELS.wrongPinMsg);
+        const errMsg = String(error.message || '').toLowerCase();
+        if (errMsg.includes('failed to fetch') || errMsg.includes('network') || error.status === 0) {
+          showLoginAlert(LABELS.networkErrorMsg);
+        } else {
+          showLoginAlert(LABELS.wrongPinMsg);
+        }
         shakeLoginCard();
         if (pinInput) {
           pinInput.select();
@@ -5527,17 +5625,28 @@ function getDeviceTypeEmoji(deviceType) {
 
 function buildDeviceCardHtml(dev, myDeviceId) {
   const isCurrent = dev.device_id === myDeviceId;
-  const isActive = Boolean(dev.is_active);
   const icon = getDeviceTypeEmoji(dev.device_type);
   const hasCoords = typeof dev.latitude === 'number' && typeof dev.longitude === 'number';
   const mapLink = hasCoords
     ? `<a class="device-map-link" href="https://www.google.com/maps?q=${encodeURIComponent(dev.latitude)},${encodeURIComponent(dev.longitude)}" target="_blank" rel="noopener noreferrer">🗺️ Map</a>`
     : '';
 
-  const cardClasses = ['device-card', isActive ? 'is-active' : 'is-inactive', (isCurrent && isActive) ? 'is-current' : ''].filter(Boolean).join(' ');
+  const cardClasses = ['device-card', 'is-active', isCurrent ? 'is-current' : ''].filter(Boolean).join(' ');
+  const safeId = escapeDeviceHtml(dev.device_id);
 
   return `
-    <div class="${cardClasses}">
+    <div class="${cardClasses}" data-device-card="${safeId}">
+      <div class="device-card-select-row">
+        <label class="device-select-label">
+          <input type="checkbox" class="device-select-checkbox" data-select-device="${safeId}">
+          <span>Select Device (పరికరాన్ని ఎంచుకోండి)</span>
+        </label>
+        <div class="device-badges">
+          ${isCurrent ? '<span class="device-badge device-badge-current">⭐ This Device (ఈ పరికరం)</span>' : ''}
+          <span class="device-badge device-badge-active">🟢 Logged In (లాగిన్ లో ఉంది)</span>
+        </div>
+      </div>
+
       <div class="device-card-header">
         <div class="device-card-title-wrap">
           <span class="device-type-icon" aria-hidden="true">${icon}</span>
@@ -5545,12 +5654,6 @@ function buildDeviceCardHtml(dev, myDeviceId) {
             <div class="device-card-name">${escapeDeviceHtml(dev.device_name || 'Unknown Device')}</div>
             <div class="device-card-sub">${escapeDeviceHtml(dev.os || '')}${dev.os && dev.browser ? ' • ' : ''}${escapeDeviceHtml(dev.browser || '')}</div>
           </div>
-        </div>
-        <div class="device-badges">
-          ${isCurrent ? '<span class="device-badge device-badge-current">⭐ This Device (ఈ పరికరం)</span>' : ''}
-          ${isActive
-            ? '<span class="device-badge device-badge-active">🟢 Active (లాగిన్ లో ఉంది)</span>'
-            : '<span class="device-badge device-badge-inactive">⚪ Logged Out (లాగ్ అవుట్)</span>'}
         </div>
       </div>
 
@@ -5573,19 +5676,68 @@ function buildDeviceCardHtml(dev, myDeviceId) {
         </div>
         <div class="device-meta-item">
           <span>⏱️</span>
-          <span><strong>${isActive ? 'Last Active' : 'Logged Out At'}:</strong> ${escapeDeviceHtml(formatDeviceTimestamp(isActive ? dev.last_active_at : (dev.logged_out_at || dev.last_active_at)))}</span>
+          <span><strong>Last Active:</strong> ${escapeDeviceHtml(formatDeviceTimestamp(dev.last_active_at))}</span>
         </div>
       </div>
 
-      ${(isActive && !isCurrent) ? `
-        <div class="device-card-actions">
-          <button type="button" class="btn btn-sm btn-danger" data-logout-device="${escapeDeviceHtml(dev.device_id)}">
-            🚪 Logout This Device (లాగ్ అవుట్)
-          </button>
-        </div>
-      ` : ''}
+      <div class="device-card-actions">
+        <button type="button" class="btn btn-sm btn-danger" data-logout-device="${safeId}">
+          🚪 Logout This Device (లాగ్ అవుట్)
+        </button>
+      </div>
     </div>
   `;
+}
+
+function updateSelectedDevicesControls() {
+  const allBoxes = Array.from(document.querySelectorAll('#loggedInDevicesList .device-select-checkbox'));
+  const checkedBoxes = allBoxes.filter(cb => cb.checked);
+  const selectAllCb = document.getElementById('selectAllDevicesCheckbox');
+  const logoutSelectedBtn = document.getElementById('btnLogoutSelectedDevices');
+
+  if (selectAllCb) {
+    selectAllCb.checked = allBoxes.length > 0 && checkedBoxes.length === allBoxes.length;
+    selectAllCb.indeterminate = checkedBoxes.length > 0 && checkedBoxes.length < allBoxes.length;
+  }
+
+  if (logoutSelectedBtn) {
+    logoutSelectedBtn.disabled = checkedBoxes.length === 0;
+    logoutSelectedBtn.textContent = `🚪 Logout Selected (${checkedBoxes.length}) (ఎంచుకున్నది లాగ్ అవుట్)`;
+  }
+}
+
+async function handleLogoutSelectedDevices() {
+  const checkedIds = Array.from(document.querySelectorAll('#loggedInDevicesList .device-select-checkbox:checked'))
+    .map(cb => cb.getAttribute('data-select-device'))
+    .filter(Boolean);
+
+  if (checkedIds.length === 0) return;
+
+  const btn = document.getElementById('btnLogoutSelectedDevices');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Logging out...';
+  }
+
+  const myDeviceId = DeviceSessionStore.getDeviceId();
+  const includesCurrent = checkedIds.includes(myDeviceId);
+
+  await DeviceSessionStore.logoutDevicesByIds(checkedIds);
+
+  if (includesCurrent) {
+    DeviceSessionStore.stopHeartbeat();
+    DeviceSessionStore.isLoggedInSession = false;
+    if (supabaseClient) {
+      try {
+        await supabaseClient.auth.signOut({ scope: 'local' });
+      } catch (e) {}
+    }
+    await resetUiToLoginScreen('Selected device(s) logged out! ✅ (ఎంచుకున్న పరికరాలు లాగ్ అవుట్ చేయబడ్డాయి)', 'success');
+    return;
+  }
+
+  showToast(`Logged out ${checkedIds.length} selected device(s)! ✅ (ఎంచుకున్న పరికరాలు లాగ్ అవుట్ అయ్యాయి)`, 'success', 4000);
+  await loadAndRenderLoggedInDevices(false);
 }
 
 async function openLoggedInDevicesModal() {
@@ -5602,6 +5754,7 @@ function closeLoggedInDevicesModal() {
 async function loadAndRenderLoggedInDevices(showRefreshToast = false) {
   const listEl = document.getElementById('loggedInDevicesList');
   const countBadge = document.getElementById('activeDevicesCountBadge');
+  const selectionBar = document.getElementById('devicesSelectionBar');
 
   if (listEl) {
     listEl.innerHTML = '<div class="devices-loading-state">Loading devices... (పరికరాల వివరాలు లోడ్ అవుతున్నాయి...)</div>';
@@ -5610,34 +5763,35 @@ async function loadAndRenderLoggedInDevices(showRefreshToast = false) {
   const { devices } = await DeviceSessionStore.fetchAllDevices();
   const myDeviceId = DeviceSessionStore.getDeviceId();
 
-  const activeDevices = devices.filter(d => Boolean(d.is_active));
-  const inactiveDevices = devices.filter(d => !d.is_active);
+  // Frontend MUST only show currently logged-in devices (logged-out devices stay in Supabase only)
+  const activeDevices = devices.filter(d => d && Boolean(d.is_active) && d.status !== 'logged_out');
 
   if (countBadge) {
-    countBadge.textContent = `🟢 Active Devices (లాగిన్ లో ఉన్నవి): ${activeDevices.length}`;
+    countBadge.textContent = `🟢 Logged-in Devices (లాగిన్ లో ఉన్నవి): ${activeDevices.length}`;
+  }
+
+  if (selectionBar) {
+    selectionBar.classList.toggle('hidden', activeDevices.length === 0);
   }
 
   if (!listEl) return;
 
-  if (devices.length === 0) {
-    listEl.innerHTML = '<div class="devices-empty-state">No logged-in devices found (లాగిన్ అయిన పరికరాలు లేవు).</div>';
+  if (activeDevices.length === 0) {
+    listEl.innerHTML = '<div class="devices-empty-state">No currently logged-in devices found (లాగిన్ లో ఉన్న పరికరాలు లేవు).</div>';
+    updateSelectedDevicesControls();
     return;
   }
 
-  let html = '';
-  if (activeDevices.length > 0) {
-    html += `<div class="devices-section-heading">Currently Logged-In Devices (${activeDevices.length})</div>`;
-    html += activeDevices.map(d => buildDeviceCardHtml(d, myDeviceId)).join('');
-  } else {
-    html += '<div class="devices-empty-state">No active devices currently logged in.</div>';
-  }
+  listEl.innerHTML = `<div class="devices-section-heading">Currently Logged-In Devices (${activeDevices.length})</div>`
+    + activeDevices.map(d => buildDeviceCardHtml(d, myDeviceId)).join('');
 
-  if (inactiveDevices.length > 0) {
-    html += `<div class="devices-section-heading">Recent Logged-Out Devices (${inactiveDevices.length})</div>`;
-    html += inactiveDevices.slice(0, 6).map(d => buildDeviceCardHtml(d, myDeviceId)).join('');
-  }
-
-  listEl.innerHTML = html;
+  listEl.querySelectorAll('.device-select-checkbox').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const card = cb.closest('.device-card');
+      if (card) card.classList.toggle('is-selected', cb.checked);
+      updateSelectedDevicesControls();
+    });
+  });
 
   listEl.querySelectorAll('[data-logout-device]').forEach(btn => {
     btn.addEventListener('click', async () => {
@@ -5645,10 +5799,23 @@ async function loadAndRenderLoggedInDevices(showRefreshToast = false) {
       btn.disabled = true;
       btn.textContent = '⏳ Logging out...';
       await DeviceSessionStore.markDeviceLoggedOut(targetId);
+
+      if (targetId === myDeviceId) {
+        DeviceSessionStore.stopHeartbeat();
+        DeviceSessionStore.isLoggedInSession = false;
+        if (supabaseClient) {
+          try { await supabaseClient.auth.signOut({ scope: 'local' }); } catch (e) {}
+        }
+        await resetUiToLoginScreen(LABELS.btnLogout + ' ✅', 'info');
+        return;
+      }
+
       showToast('Device logged out successfully! ✅ (పరికరం లాగ్ అవుట్ చేయబడింది)', 'success', 3500);
       await loadAndRenderLoggedInDevices(false);
     });
   });
+
+  updateSelectedDevicesControls();
 
   if (showRefreshToast) {
     showToast('Devices list refreshed 🔄', 'info', 2000);

@@ -1088,7 +1088,18 @@
             </div>
           </div>
 
-          <!-- Active & Recent Devices List -->
+          <!-- Selection Toolbar for Specific Device Logout -->
+          <div id="devicesSelectionBar" class="devices-selection-bar hidden">
+            <label class="device-select-all-label" for="selectAllDevicesCheckbox">
+              <input type="checkbox" id="selectAllDevicesCheckbox" class="device-select-checkbox">
+              <span>Select All (అన్నీ ఎంచుకోండి)</span>
+            </label>
+            <button type="button" class="btn btn-sm btn-danger" id="btnLogoutSelectedDevices" disabled>
+              🚪 Logout Selected (0) (ఎంచుకున్నది లాగ్ అవుట్)
+            </button>
+          </div>
+
+          <!-- Currently Logged-In Devices List (Logged-out devices are kept only in Supabase) -->
           <div id="loggedInDevicesList" class="devices-list-container">
             <div class="devices-loading-state">Loading devices... (పరికరాల వివరాలు లోడ్ అవుతున్నాయి...)</div>
           </div>
