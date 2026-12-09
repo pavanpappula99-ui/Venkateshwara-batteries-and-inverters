@@ -81,41 +81,82 @@
         <div class="login-card">
           <div class="login-header">
             <div class="login-badge-icon" aria-hidden="true">🔐</div>
-            <h2 class="login-title" data-label="loginTitle">Enter Shop PIN / Password (షాప్ పిన్ / పాస్‌వర్డ్ నమోదు చేయండి)</h2>
+            <h2 class="login-title" data-label="loginTitle">Enter Mobile Number &amp; PIN (మొబైల్ నంబర్ &amp; పిన్ నమోదు చేయండి)</h2>
             <p class="login-subtitle">Venkateshwara Batteries &amp; Inverters</p>
           </div>
 
-          <!-- Password Input Form for Direct Typing on Phone / Laptop Keyboard -->
+          <!-- Login Form: Step 1 Mobile Number -> Step 2 Password / PIN -->
           <form id="shopPinForm" class="login-form-wrapper" novalidate onsubmit="event.preventDefault();">
-            <div class="form-group login-form-group">
-              <label for="shopPinInput" class="form-label login-box-label" data-label="enterPasswordLabel">
-                Password / PIN (పాస్‌వర్డ్ / పిన్):
+            <!-- Step 1: Mobile Number Input -->
+            <div class="form-group login-form-group" id="loginMobileGroup">
+              <label for="loginMobileInput" class="form-label login-box-label" data-label="enterMobileLabel">
+                Mobile Number (మొబైల్ నంబర్):
               </label>
               <div class="login-input-container">
-                <span class="login-box-icon" aria-hidden="true">🔑</span>
+                <span class="login-box-icon" aria-hidden="true">📱</span>
                 <input 
-                  type="password" 
-                  id="shopPinInput" 
-                  name="shopPinInput" 
+                  type="tel" 
+                  id="loginMobileInput" 
+                  name="loginMobileInput" 
                   class="form-input login-password-input" 
-                  placeholder="Type PIN here..."
-                  autocomplete="current-password"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  maxlength="10"
+                  placeholder="Enter 10-digit mobile number..."
+                  autocomplete="tel"
                   autofocus
                   required
                 >
-                <button 
-                  type="button" 
-                  class="btn-toggle-pin" 
-                  id="btnTogglePinVisibility" 
-                  title="Show / Hide Password" 
-                  aria-label="Show or hide password"
-                >
-                  👁️
-                </button>
               </div>
-              <span class="field-hint login-field-hint" data-label="loginKeyboardHint">
-                Type directly with your phone or laptop keyboard (ఫోన్ లేదా ల్యాప్‌టాప్ కీబోర్డ్ ద్వారా నమోదు చేయండి)
+              <span class="field-hint login-field-hint" data-label="loginMobileHint">
+                Enter registered shop mobile number to unlock password (పాస్‌వర్డ్ బాక్స్ తెరవడానికి నమోదు చేసిన మొబైల్ నంబర్ నమోదు చేయండి)
               </span>
+              <button type="button" class="btn btn-primary btn-large btn-pin-submit" id="btnVerifyLoginMobile" style="margin-top: 14px;">
+                <span class="btn-icon">➡️</span>
+                <span data-label="btnContinueMobile">Continue (కొనసాగండి)</span>
+              </button>
+            </div>
+
+            <!-- Verified Mobile Banner (Shown after valid mobile number is entered) -->
+            <div id="loginMobileVerifiedBanner" class="login-mobile-verified hidden">
+              <div class="login-verified-left">
+                <span>✅</span>
+                <span id="loginVerifiedMobileText">Mobile Verified (మొబైల్ నిర్ధారించబడింది)</span>
+              </div>
+              <button type="button" class="btn-change-mobile" id="btnChangeLoginMobile">Change (మార్చు)</button>
+            </div>
+
+            <!-- Step 2: Password / PIN Input (Shown only after valid mobile number) -->
+            <div id="loginPasswordSection" class="hidden">
+              <div class="form-group login-form-group">
+                <label for="shopPinInput" class="form-label login-box-label" data-label="enterPasswordLabel">
+                  Password / PIN (పాస్‌వర్డ్ / పిన్):
+                </label>
+                <div class="login-input-container">
+                  <span class="login-box-icon" aria-hidden="true">🔑</span>
+                  <input 
+                    type="password" 
+                    id="shopPinInput" 
+                    name="shopPinInput" 
+                    class="form-input login-password-input" 
+                    placeholder="Type PIN here..."
+                    autocomplete="current-password"
+                    required
+                  >
+                  <button 
+                    type="button" 
+                    class="btn-toggle-pin" 
+                    id="btnTogglePinVisibility" 
+                    title="Show / Hide Password" 
+                    aria-label="Show or hide password"
+                  >
+                    👁️
+                  </button>
+                </div>
+                <span class="field-hint login-field-hint" data-label="loginKeyboardHint">
+                  Type directly with your phone or laptop keyboard (ఫోన్ లేదా ల్యాప్‌టాప్ కీబోర్డ్ ద్వారా నమోదు చేయండి)
+                </span>
+              </div>
             </div>
 
             <!-- Login Error message -->
@@ -124,8 +165,8 @@
               <span id="loginAlertText"></span>
             </div>
 
-            <!-- Open / Submit Button -->
-            <button type="submit" class="btn btn-primary btn-large btn-pin-submit" id="btnPinSubmit" data-label="btnOpen">
+            <!-- Open / Submit Button (Shown once mobile number is verified) -->
+            <button type="submit" class="btn btn-primary btn-large btn-pin-submit hidden" id="btnPinSubmit" data-label="btnOpen">
               <span class="btn-icon">🔓</span>
               <span>Open (తెరవండి)</span>
             </button>
@@ -997,8 +1038,12 @@
 
           <hr class="profile-divider">
 
-          <!-- Down of Personal Details: Change Password & Logout -->
+          <!-- Down of Personal Details: View Devices, Change Password, Logout & Logout All -->
           <div class="profile-actions-stack">
+            <button type="button" class="btn btn-outline-info btn-block profile-action-btn" id="btnViewLoggedInDevices">
+              <span class="btn-icon">📱</span>
+              <span>View Logged-in Devices (లాగిన్ అయిన పరికరాలు)</span>
+            </button>
             <button type="button" class="btn btn-outline-primary btn-block profile-action-btn" id="btnProfileChangePin">
               <span class="btn-icon">🔐</span>
               <span>Change Password (పాస్‌వర్డ్ మార్చండి)</span>
@@ -1007,7 +1052,90 @@
               <span class="btn-icon">🚪</span>
               <span>Logout (లాగ్ అవుట్)</span>
             </button>
+            <button type="button" class="btn btn-danger-dark btn-block profile-action-btn" id="btnLogoutAllDevices">
+              <span class="btn-icon">🛑</span>
+              <span>Logout from All Devices (అన్ని పరికరాల నుండి లాగ్ అవుట్)</span>
+            </button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW LOGGED-IN DEVICES MODAL -->
+    <div id="loggedInDevicesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="devicesModalTitle">
+      <div class="modal-dialog modal-dialog-primary devices-modal-dialog">
+        <div class="modal-header profile-modal-header">
+          <div class="profile-header-left">
+            <div class="profile-large-avatar" aria-hidden="true">📱</div>
+            <div>
+              <h3 class="modal-title" id="devicesModalTitle">Logged-in Devices &amp; Locations (లాగిన్ అయిన పరికరాలు)</h3>
+              <p class="profile-subtitle">Active devices synced with Supabase (ప్రస్తుతం లాగిన్ లో ఉన్న పరికరాలు)</p>
+            </div>
+          </div>
+          <button type="button" class="modal-close" id="btnCloseDevicesModal" aria-label="Close modal">&times;</button>
+        </div>
+        <div class="modal-body devices-modal-body">
+          <!-- Optional Setup Notice if login_devices SQL table has not been created yet -->
+          <div id="devicesSqlSetupBanner" class="devices-sql-banner hidden">
+            <div style="font-weight: 800; color: #92400e; margin-bottom: 4px;">
+              ⚠️ Supabase Table Setup Required (సుపాబేస్ టేబుల్ సెటప్ అవసరం)
+            </div>
+            <div style="font-size: 0.84rem; color: #78350f; line-height: 1.4; margin-bottom: 8px;">
+              Run the <code>login_devices</code> SQL once in your Supabase SQL Editor to store device &amp; location history directly in the database table. Currently syncing via cloud auth metadata.
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="btnCopyDevicesSql">
+              📋 Copy SQL for Supabase (SQL కాపీ చేయండి)
+            </button>
+          </div>
+
+          <!-- Top Summary & Toolbar -->
+          <div class="devices-toolbar">
+            <span class="devices-count-badge" id="activeDevicesCountBadge">🟢 Active Devices: 0</span>
+            <div class="devices-toolbar-btns">
+              <button type="button" class="btn btn-sm btn-secondary" id="btnRefreshDevices" title="Refresh list">
+                🔄 Refresh (రిఫ్రెష్)
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-info" id="btnUpdateExactLocation" title="Detect exact GPS location for this device">
+                📍 Exact GPS
+              </button>
+            </div>
+          </div>
+
+          <!-- Active & Recent Devices List -->
+          <div id="loggedInDevicesList" class="devices-list-container">
+            <div class="devices-loading-state">Loading devices... (పరికరాల వివరాలు లోడ్ అవుతున్నాయి...)</div>
+          </div>
+
+          <hr class="profile-divider">
+
+          <div class="devices-modal-footer-actions">
+            <button type="button" class="btn btn-danger-dark btn-large" id="btnDevicesModalLogoutAll" style="flex: 1;">
+              <span>🛑 Logout from All Devices (అన్ని పరికరాల నుండి లాగ్ అవుట్)</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-large" id="btnCloseDevicesModalFooter">
+              Close (మూసివేయి)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONFIRM LOGOUT ALL DEVICES MODAL -->
+    <div id="logoutAllConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logoutAllConfirmTitle">
+      <div class="modal-dialog modal-dialog-danger">
+        <div class="modal-header">
+          <span class="modal-icon">🛑</span>
+          <h3 class="modal-title" id="logoutAllConfirmTitle">Logout from All Devices? (అన్ని పరికరాల నుండి లాగ్ అవుట్ చేయాలా?)</h3>
+        </div>
+        <div class="modal-body">
+          <p class="modal-message">
+            This will immediately log out ALL phones and computers currently signed in to Venkateshwara Batteries &amp; Inverters, including this device.<br><br>
+            <span style="color: var(--color-slate-600); font-size: 0.92rem;">(ఇది ఈ పరికరంతో సహా ప్రస్తుతం లాగిన్ అయిన అన్ని ఫోన్లు మరియు కంప్యూటర్ల నుండి తక్షణమే లాగ్ అవుట్ చేస్తుంది.)</span>
+          </p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary btn-large" id="btnCancelLogoutAll">Cancel (రద్దు చేయండి)</button>
+          <button type="button" class="btn btn-danger btn-large" id="btnConfirmLogoutAll">🛑 Yes, Logout All (అవును, అన్నిటినీ లాగ్ అవుట్ చేయి)</button>
         </div>
       </div>
     </div>

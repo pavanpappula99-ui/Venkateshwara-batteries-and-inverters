@@ -142,12 +142,19 @@ const LABELS = {
   msgInvalidAmount: "Enter a valid amount (సరైన మొత్తం నమోదు చేయండి)",
 
   // Auth, Cloud Sync & Backup Labels
-  loginTitle: "Enter Shop PIN / Password (షాప్ పిన్ / పాస్‌వర్డ్ నమోదు చేయండి)",
+  loginTitle: "Enter Mobile Number & PIN (మొబైల్ నంబర్ & పిన్ నమోదు చేయండి)",
+  enterMobileLabel: "Mobile Number (మొబైల్ నంబర్):",
+  loginMobileHint: "Enter registered shop mobile number to unlock password (పాస్‌వర్డ్ బాక్స్ తెరవడానికి నమోదు చేసిన మొబైల్ నంబర్ నమోదు చేయండి)",
+  btnContinueMobile: "Continue (కొనసాగండి)",
+  wrongMobileMsg: "Wrong Mobile Number! Enter registered owner mobile number (తప్పు మొబైల్ నంబర్! దయచేసి యజమాని మొబైల్ నంబర్ నమోదు చేయండి)",
   enterPasswordLabel: "Password / PIN (పాస్‌వర్డ్ / పిన్):",
   loginKeyboardHint: "Type directly with your phone or laptop keyboard (ఫోన్ లేదా ల్యాప్‌టాప్ కీబోర్డ్ ద్వారా నమోదు చేయండి)",
   btnOpen: "Open (తెరవండి)",
   wrongPinMsg: "Wrong PIN / Password (తప్పు పిన్ / పాస్‌వర్డ్)",
   btnLogout: "Logout (లాగ్ అవుట్)",
+  btnLogoutAll: "Logout from All Devices (అన్ని పరికరాల నుండి లాగ్ అవుట్)",
+  remoteLogoutMsg: "Logged out from another device (మరో పరికరం నుండి లాగ్ అవుట్ చేయబడింది)",
+  logoutAllSuccessMsg: "Logged out from all devices successfully! (అన్ని పరికరాల నుండి విజయవంతంగా లాగ్ అవుట్ చేయబడింది)",
   btnImportOldData: "Import Old Data (పాత డేటా దిగుమతి)",
   btnDownloadBackup: "Download Backup (బ్యాకప్ డౌన్‌లోడ్)",
   loadingMsg: "Loading... (లోడ్ అవుతోంది...)",
@@ -268,6 +275,15 @@ function isSupabaseConfigured() {
 let supabaseClient = null;
 try {
   if (isSupabaseConfigured()) {
+    // Clear any stale previous auth token before creating client because the Lock Screen
+    // always requires fresh mobile + PIN verification on every page load/refresh.
+    try {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('sb-') && k.endsWith('-auth-token')) {
+          localStorage.removeItem(k);
+        }
+      });
+    } catch (cleanErr) {}
     supabaseClient = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
   }
 } catch (err) {
@@ -1018,6 +1034,534 @@ function renderProfileUI(profile) {
     if (optEmail1) optEmail1.checked = true;
   }
 }
+
+// --------------------------------------------------------------------------
+// 3E. LOGIN DEVICES & LOCATION SESSION STORE (Multi-device tracking & Logout All)
+// --------------------------------------------------------------------------
+const REQUIRED_LOGIN_MOBILE = '9491114111';
+const DEVICE_ID_STORAGE_KEY = 'vbi_device_id';
+const LOCAL_DEVICES_CACHE_KEY = 'vbi_login_devices_cache';
+
+const LOGIN_DEVICES_SQL_SCRIPT = `CREATE TABLE IF NOT EXISTS public.login_devices (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    device_id TEXT NOT NULL,
+    device_name TEXT NOT NULL,
+    device_type TEXT,
+    browser TEXT,
+    os TEXT,
+    ip_address TEXT,
+    location TEXT,
+    latitude NUMERIC,
+    longitude NUMERIC,
+    login_method TEXT DEFAULT 'Password',
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    login_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    last_active_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    logged_out_at TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_login_devices_device_id
+ON public.login_devices (device_id);
+
+CREATE INDEX IF NOT EXISTS idx_login_devices_is_active
+ON public.login_devices (is_active);
+
+ALTER TABLE public.login_devices ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users full access on login_devices" ON public.login_devices;
+CREATE POLICY "Authenticated users full access on login_devices"
+ON public.login_devices FOR ALL TO authenticated USING (true) WITH CHECK (true);`;
+
+const DeviceSessionStore = {
+  isLoggedInSession: false,
+  tableMissing: false,
+  currentSessionToken: null,
+  heartbeatInterval: null,
+  lastActivityPingMs: 0,
+  checkingValidity: false,
+
+  getDeviceId() {
+    try {
+      let id = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+      if (!id) {
+        id = (window.crypto && typeof window.crypto.randomUUID === 'function')
+          ? 'dev_' + window.crypto.randomUUID()
+          : 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+      }
+      return id;
+    } catch (e) {
+      return 'dev_' + Date.now().toString(36);
+    }
+  },
+
+  getDeviceInfo() {
+    const ua = navigator.userAgent || '';
+    let os = 'Unknown OS';
+    if (/Android/i.test(ua)) os = 'Android';
+    else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+    else if (/Windows/i.test(ua)) os = 'Windows PC';
+    else if (/Mac OS X|Macintosh/i.test(ua)) os = 'Mac';
+    else if (/Linux/i.test(ua)) os = 'Linux';
+
+    let browser = 'Browser';
+    if (/Edg\//i.test(ua)) browser = 'Microsoft Edge';
+    else if (/SamsungBrowser/i.test(ua)) browser = 'Samsung Internet';
+    else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+    else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = 'Google Chrome';
+    else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+    else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Safari';
+
+    let deviceType = 'Desktop';
+    if (/iPad|Tablet/i.test(ua)) deviceType = 'Tablet';
+    else if (/Mobile|Android|iPhone|iPod/i.test(ua) || (window.innerWidth <= 768 && ('ontouchstart' in window))) {
+      deviceType = 'Mobile';
+    }
+
+    const osLabel = os === 'Android' ? 'Android Phone' : (os === 'iOS' && deviceType === 'Mobile' ? 'iPhone' : os);
+    return {
+      deviceName: `${osLabel} (${browser})`,
+      deviceType,
+      browser,
+      os
+    };
+  },
+
+  _isTableMissingError(err) {
+    if (!err) return false;
+    const msg = String(err.message || err.details || '');
+    return err.code === '42P01' || err.code === 'PGRST205' ||
+      (/login_devices/i.test(msg) && /does not exist|schema cache|not found/i.test(msg));
+  },
+
+  _formatLocationParts(city, region, country) {
+    const seen = [];
+    [city, region, country].forEach(part => {
+      const clean = (part || '').trim();
+      if (clean && !seen.includes(clean)) seen.push(clean);
+    });
+    return seen.join(', ');
+  },
+
+  _timezoneFallback() {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return tz ? `Timezone: ${tz}` : 'Location unavailable';
+    } catch (e) {
+      return 'Location unavailable';
+    }
+  },
+
+  async detectIpLocation(timeoutMs = 2000) {
+    const fetchJson = async (url) => {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const resp = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        if (!resp.ok) return null;
+        return await resp.json();
+      } catch (e) {
+        return null;
+      } finally {
+        clearTimeout(t);
+      }
+    };
+
+    const w3 = await fetchJson('https://ipwho.is/');
+    if (w3 && w3.success !== false && (w3.city || w3.country || w3.ip)) {
+      return {
+        ip: w3.ip || null,
+        location: this._formatLocationParts(w3.city, w3.region, w3.country) || this._timezoneFallback(),
+        latitude: typeof w3.latitude === 'number' ? w3.latitude : null,
+        longitude: typeof w3.longitude === 'number' ? w3.longitude : null
+      };
+    }
+
+    const geojs = await fetchJson('https://get.geojs.io/v1/ip/geo.json');
+    if (geojs && (geojs.city || geojs.country || geojs.ip)) {
+      const lat = geojs.latitude ? Number(geojs.latitude) : null;
+      const lon = geojs.longitude ? Number(geojs.longitude) : null;
+      return {
+        ip: geojs.ip || null,
+        location: this._formatLocationParts(geojs.city, geojs.region, geojs.country) || this._timezoneFallback(),
+        latitude: Number.isFinite(lat) ? lat : null,
+        longitude: Number.isFinite(lon) ? lon : null
+      };
+    }
+
+    return {
+      ip: null,
+      location: this._timezoneFallback(),
+      latitude: null,
+      longitude: null
+    };
+  },
+
+  _readLocalCache() {
+    try {
+      const raw = localStorage.getItem(LOCAL_DEVICES_CACHE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      return [];
+    }
+  },
+
+  _writeLocalCache(list) {
+    try {
+      localStorage.setItem(LOCAL_DEVICES_CACHE_KEY, JSON.stringify((list || []).slice(0, 25)));
+    } catch (e) {}
+  },
+
+  _mergeIntoDeviceList(list, record) {
+    const arr = Array.isArray(list) ? [...list] : [];
+    const idx = arr.findIndex(d => d.device_id === record.device_id);
+    if (idx >= 0) arr[idx] = { ...arr[idx], ...record };
+    else arr.unshift(record);
+    return arr.slice(0, 20);
+  },
+
+  async _syncFallbackMetadata(mutator) {
+    if (!supabaseClient) return [];
+    try {
+      const { data: { user } } = await supabaseClient.auth.getUser();
+      const existing = (user && user.user_metadata && Array.isArray(user.user_metadata.login_devices_fallback))
+        ? user.user_metadata.login_devices_fallback
+        : [];
+      const updated = mutator(existing);
+      await supabaseClient.auth.updateUser({
+        data: { login_devices_fallback: updated }
+      });
+      this._writeLocalCache(updated);
+      return updated;
+    } catch (e) {
+      console.warn('Fallback metadata sync warning:', e);
+      return [];
+    }
+  },
+
+  async registerCurrentDeviceLogin(loginMethod = 'Password') {
+    const deviceId = this.getDeviceId();
+    const info = this.getDeviceInfo();
+    const nowIso = new Date().toISOString();
+    this.currentSessionToken = 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+    this.isLoggedInSession = true;
+    this.lastActivityPingMs = Date.now();
+
+    // Detect location quickly (non-blocking if slow)
+    const loc = await this.detectIpLocation(1800);
+
+    const payload = {
+      device_id: deviceId,
+      device_name: info.deviceName,
+      device_type: info.deviceType,
+      browser: info.browser,
+      os: info.os,
+      ip_address: loc.ip,
+      location: loc.location,
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      login_method: loginMethod,
+      is_active: true,
+      login_at: nowIso,
+      last_active_at: nowIso,
+      logged_out_at: null
+    };
+
+    // Always update local cache immediately
+    this._writeLocalCache(this._mergeIntoDeviceList(this._readLocalCache(), payload));
+
+    if (supabaseClient) {
+      try {
+        const { error } = await supabaseClient
+          .from('login_devices')
+          .upsert([payload], { onConflict: 'device_id' });
+
+        if (!error) {
+          this.tableMissing = false;
+        } else if (this._isTableMissingError(error)) {
+          this.tableMissing = true;
+          await this._syncFallbackMetadata(list =>
+            this._mergeIntoDeviceList(list, { ...payload, session_token: this.currentSessionToken })
+          );
+        } else {
+          console.warn('login_devices upsert notice:', error);
+        }
+      } catch (e) {
+        console.warn('registerCurrentDeviceLogin error:', e);
+      }
+    }
+
+    this.startHeartbeat();
+    return payload;
+  },
+
+  async fetchAllDevices() {
+    if (!supabaseClient) {
+      const cached = this._readLocalCache();
+      return { devices: cached, usingFallback: false };
+    }
+
+    try {
+      const { data, error } = await supabaseClient
+        .from('login_devices')
+        .select('*')
+        .order('is_active', { ascending: false })
+        .order('last_active_at', { ascending: false });
+
+      if (!error) {
+        this.tableMissing = false;
+        const list = data || [];
+        this._writeLocalCache(list);
+        return { devices: list, usingFallback: false };
+      }
+
+      if (this._isTableMissingError(error)) {
+        this.tableMissing = true;
+        const { data: { user } } = await supabaseClient.auth.getUser();
+        const fallback = (user && user.user_metadata && Array.isArray(user.user_metadata.login_devices_fallback))
+          ? [...user.user_metadata.login_devices_fallback]
+          : this._readLocalCache();
+        fallback.sort((a, b) => {
+          if (Boolean(a.is_active) !== Boolean(b.is_active)) return a.is_active ? -1 : 1;
+          return new Date(b.last_active_at || 0) - new Date(a.last_active_at || 0);
+        });
+        return { devices: fallback, usingFallback: true };
+      }
+
+      return { devices: this._readLocalCache(), usingFallback: this.tableMissing };
+    } catch (e) {
+      console.error('fetchAllDevices error:', e);
+      return { devices: this._readLocalCache(), usingFallback: this.tableMissing };
+    }
+  },
+
+  async markDeviceLoggedOut(targetDeviceId) {
+    const id = targetDeviceId || this.getDeviceId();
+    const nowIso = new Date().toISOString();
+
+    this._writeLocalCache(
+      this._readLocalCache().map(d => d.device_id === id ? { ...d, is_active: false, logged_out_at: nowIso } : d)
+    );
+
+    if (!supabaseClient) return true;
+
+    try {
+      let useFallback = this.tableMissing;
+      if (!useFallback) {
+        const { error } = await supabaseClient
+          .from('login_devices')
+          .update({ is_active: false, logged_out_at: nowIso })
+          .eq('device_id', id);
+
+        if (error && this._isTableMissingError(error)) {
+          this.tableMissing = true;
+          useFallback = true;
+        }
+      }
+
+      if (useFallback) {
+        await this._syncFallbackMetadata(list =>
+          list.map(d => d.device_id === id ? { ...d, is_active: false, logged_out_at: nowIso } : d)
+        );
+      }
+      return true;
+    } catch (e) {
+      console.warn('markDeviceLoggedOut warning:', e);
+      return false;
+    }
+  },
+
+  async logoutAllDevices() {
+    this.stopHeartbeat();
+    this.isLoggedInSession = false;
+    const nowIso = new Date().toISOString();
+
+    this._writeLocalCache(
+      this._readLocalCache().map(d => ({ ...d, is_active: false, logged_out_at: nowIso }))
+    );
+
+    if (supabaseClient) {
+      if (!this.tableMissing) {
+        try {
+          const { error } = await supabaseClient
+            .from('login_devices')
+            .update({ is_active: false, logged_out_at: nowIso })
+            .eq('is_active', true);
+
+          if (error && this._isTableMissingError(error)) {
+            this.tableMissing = true;
+          }
+        } catch (e) {
+          console.warn('logoutAllDevices table update warning:', e);
+        }
+      }
+
+      // Sync global_logout_at + fallback devices in user_metadata before revoking all sessions
+      try {
+        const { data: { user } } = await supabaseClient.auth.getUser();
+        const existingFallback = (user && user.user_metadata && Array.isArray(user.user_metadata.login_devices_fallback))
+          ? user.user_metadata.login_devices_fallback.map(d => ({ ...d, is_active: false, logged_out_at: nowIso }))
+          : [];
+        await supabaseClient.auth.updateUser({
+          data: {
+            global_logout_at: nowIso,
+            login_devices_fallback: existingFallback
+          }
+        });
+      } catch (metaErr) {
+        console.warn('logoutAllDevices metadata notice:', metaErr);
+      }
+
+      try {
+        await supabaseClient.auth.signOut({ scope: 'global' });
+      } catch (signErr) {
+        console.error('Global signOut error:', signErr);
+      }
+    }
+  },
+
+  async updateExactGpsLocation() {
+    if (!navigator.geolocation) {
+      showToast('GPS location not supported on this browser (ఈ బ్రౌజర్‌లో GPS సపోర్ట్ లేదు)', 'warning', 4000);
+      return false;
+    }
+
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lon = Number(pos.coords.longitude.toFixed(6));
+          let locationStr = `GPS: ${lat}, ${lon}`;
+
+          try {
+            const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`);
+            if (resp.ok) {
+              const addrData = await resp.json();
+              if (addrData && addrData.address) {
+                const a = addrData.address;
+                const place = a.city || a.town || a.village || a.suburb || a.county;
+                const state = a.state;
+                const country = a.country;
+                const formatted = this._formatLocationParts(place, state, country);
+                if (formatted) locationStr = `${formatted} (GPS)`;
+              }
+            }
+          } catch (e) {}
+
+          const nowIso = new Date().toISOString();
+          const deviceId = this.getDeviceId();
+          const updateFields = {
+            latitude: lat,
+            longitude: lon,
+            location: locationStr,
+            last_active_at: nowIso
+          };
+
+          this._writeLocalCache(
+            this._readLocalCache().map(d => d.device_id === deviceId ? { ...d, ...updateFields } : d)
+          );
+
+          if (supabaseClient) {
+            try {
+              const { error } = await supabaseClient
+                .from('login_devices')
+                .update(updateFields)
+                .eq('device_id', deviceId);
+
+              if (error && this._isTableMissingError(error)) {
+                this.tableMissing = true;
+                await this._syncFallbackMetadata(list =>
+                  list.map(d => d.device_id === deviceId ? { ...d, ...updateFields } : d)
+                );
+              }
+            } catch (e) {}
+          }
+
+          showToast(`Location updated: ${locationStr} 📍`, 'success', 4000);
+          resolve(true);
+        },
+        (err) => {
+          const msg = err.code === 1
+            ? 'GPS permission denied (GPS అనుమతి నిరాకరించబడింది)'
+            : 'Unable to fetch GPS location (GPS లొకేషన్ పొందలేకపోయాము)';
+          showToast(msg, 'warning', 4000);
+          resolve(false);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    });
+  },
+
+  startHeartbeat() {
+    this.stopHeartbeat();
+    if (!supabaseClient) return;
+    this.heartbeatInterval = setInterval(() => {
+      this.checkSessionStillValid();
+    }, 12000);
+  },
+
+  stopHeartbeat() {
+    if (this.heartbeatInterval) {
+      clearInterval(this.heartbeatInterval);
+      this.heartbeatInterval = null;
+    }
+  },
+
+  async checkSessionStillValid() {
+    if (!this.isLoggedInSession || !supabaseClient || this.checkingValidity) return;
+    this.checkingValidity = true;
+
+    try {
+      const { data, error } = await supabaseClient.auth.getUser();
+      if (error || !data || !data.user) {
+        await forceRemoteLogoutCleanup();
+        return;
+      }
+
+      const myDeviceId = this.getDeviceId();
+      if (!this.tableMissing) {
+        const { data: row, error: rowErr } = await supabaseClient
+          .from('login_devices')
+          .select('is_active')
+          .eq('device_id', myDeviceId)
+          .maybeSingle();
+
+        if (!rowErr) {
+          if (row && row.is_active === false) {
+            await forceRemoteLogoutCleanup();
+            return;
+          }
+          // Refresh last_active_at roughly every 60s
+          if (Date.now() - this.lastActivityPingMs >= 60000) {
+            this.lastActivityPingMs = Date.now();
+            await supabaseClient
+              .from('login_devices')
+              .update({ last_active_at: new Date().toISOString() })
+              .eq('device_id', myDeviceId);
+          }
+          return;
+        } else if (this._isTableMissingError(rowErr)) {
+          this.tableMissing = true;
+        }
+      }
+
+      if (this.tableMissing) {
+        const meta = data.user.user_metadata || {};
+        const fallbackList = Array.isArray(meta.login_devices_fallback) ? meta.login_devices_fallback : [];
+        const myEntry = fallbackList.find(d => d.device_id === myDeviceId);
+        if (myEntry && (myEntry.is_active === false || (this.currentSessionToken && myEntry.session_token && myEntry.session_token !== this.currentSessionToken))) {
+          await forceRemoteLogoutCleanup();
+          return;
+        }
+      }
+    } catch (e) {
+      // Ignore transient network hiccups during heartbeat
+    } finally {
+      this.checkingValidity = false;
+    }
+  }
+};
 
 // ==========================================================================
 // 4. DATE HELPERS
@@ -3465,19 +4009,64 @@ function attachEventListeners() {
       closeChangePinModal();
       closeInvoiceModal();
       closeProfileModal();
+      closeLoggedInDevicesModal();
+      closeLogoutAllConfirmModal();
       closeForgotPasswordModal();
       closeCreateNewPinModal();
     }
   });
 
+  window.addEventListener('focus', () => DeviceSessionStore.checkSessionStillValid());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) DeviceSessionStore.checkSessionStillValid();
+  });
+
   // ==========================================================================
-  // SHOP PIN / PASSWORD DIRECT INPUT CONTROLS (Manual Typing on Phone & Laptop)
+  // SHOP MOBILE NUMBER & PIN LOGIN CONTROLS
   // ==========================================================================
+  const loginMobileInput = document.getElementById('loginMobileInput');
+  const btnVerifyLoginMobile = document.getElementById('btnVerifyLoginMobile');
+  const btnChangeLoginMobile = document.getElementById('btnChangeLoginMobile');
+
+  if (loginMobileInput) {
+    loginMobileInput.addEventListener('input', (e) => {
+      const cleaned = e.target.value.replace(/\D/g, '').slice(0, 10);
+      if (e.target.value !== cleaned) e.target.value = cleaned;
+      hideLoginAlert();
+      if (cleaned.length === 10) {
+        verifyLoginMobileNumber(true);
+      }
+    });
+    loginMobileInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        verifyLoginMobileNumber(false);
+      }
+    });
+  }
+
+  if (btnVerifyLoginMobile) {
+    btnVerifyLoginMobile.addEventListener('click', (e) => {
+      e.preventDefault();
+      verifyLoginMobileNumber(false);
+    });
+  }
+
+  if (btnChangeLoginMobile) {
+    btnChangeLoginMobile.addEventListener('click', () => {
+      unlockMobileEditOnLogin();
+    });
+  }
+
   const shopPinForm = document.getElementById('shopPinForm');
   if (shopPinForm) {
     shopPinForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      handlePinSubmit();
+      if (isLoginMobileVerified()) {
+        handlePinSubmit();
+      } else {
+        verifyLoginMobileNumber(false);
+      }
     });
   }
 
@@ -3620,6 +4209,79 @@ function attachEventListeners() {
     btnProfileChangePin.addEventListener('click', () => {
       closeProfileModal();
       openChangePinModal();
+    });
+  }
+
+  const btnViewLoggedInDevices = document.getElementById('btnViewLoggedInDevices');
+  if (btnViewLoggedInDevices) {
+    btnViewLoggedInDevices.addEventListener('click', () => {
+      closeProfileModal();
+      openLoggedInDevicesModal();
+    });
+  }
+
+  const btnLogoutAllDevices = document.getElementById('btnLogoutAllDevices');
+  if (btnLogoutAllDevices) {
+    btnLogoutAllDevices.addEventListener('click', () => {
+      openLogoutAllConfirmModal();
+    });
+  }
+
+  // Logged-in Devices Modal Listeners
+  const btnCloseDevices = document.getElementById('btnCloseDevicesModal');
+  if (btnCloseDevices) btnCloseDevices.addEventListener('click', closeLoggedInDevicesModal);
+
+  const btnCloseDevicesFooter = document.getElementById('btnCloseDevicesModalFooter');
+  if (btnCloseDevicesFooter) btnCloseDevicesFooter.addEventListener('click', closeLoggedInDevicesModal);
+
+  const devicesBackdrop = document.getElementById('loggedInDevicesModal');
+  if (devicesBackdrop) {
+    devicesBackdrop.addEventListener('click', (e) => {
+      if (e.target === devicesBackdrop) closeLoggedInDevicesModal();
+    });
+  }
+
+  const btnRefreshDevices = document.getElementById('btnRefreshDevices');
+  if (btnRefreshDevices) btnRefreshDevices.addEventListener('click', () => loadAndRenderLoggedInDevices(true));
+
+  const btnUpdateExactLocation = document.getElementById('btnUpdateExactLocation');
+  if (btnUpdateExactLocation) {
+    btnUpdateExactLocation.addEventListener('click', async () => {
+      btnUpdateExactLocation.disabled = true;
+      btnUpdateExactLocation.textContent = '⏳ Locating...';
+      try {
+        await DeviceSessionStore.updateExactGpsLocation();
+        await loadAndRenderLoggedInDevices(false);
+      } finally {
+        btnUpdateExactLocation.disabled = false;
+        btnUpdateExactLocation.textContent = '📍 Exact GPS';
+      }
+    });
+  }
+
+  const btnCopyDevicesSql = document.getElementById('btnCopyDevicesSql');
+  if (btnCopyDevicesSql) {
+    btnCopyDevicesSql.addEventListener('click', copyLoginDevicesSqlToClipboard);
+  }
+
+  const btnDevicesModalLogoutAll = document.getElementById('btnDevicesModalLogoutAll');
+  if (btnDevicesModalLogoutAll) {
+    btnDevicesModalLogoutAll.addEventListener('click', () => {
+      openLogoutAllConfirmModal();
+    });
+  }
+
+  // Logout All Devices Confirmation Modal Listeners
+  const btnCancelLogoutAll = document.getElementById('btnCancelLogoutAll');
+  if (btnCancelLogoutAll) btnCancelLogoutAll.addEventListener('click', closeLogoutAllConfirmModal);
+
+  const btnConfirmLogoutAll = document.getElementById('btnConfirmLogoutAll');
+  if (btnConfirmLogoutAll) btnConfirmLogoutAll.addEventListener('click', handleLogoutAllDevices);
+
+  const logoutAllBackdrop = document.getElementById('logoutAllConfirmModal');
+  if (logoutAllBackdrop) {
+    logoutAllBackdrop.addEventListener('click', (e) => {
+      if (e.target === logoutAllBackdrop) closeLogoutAllConfirmModal();
     });
   }
 
@@ -4462,6 +5124,7 @@ async function handleVerifyOtp() {
 
     await ProfileStore.syncFromCloud();
     renderProfileUI();
+    await DeviceSessionStore.registerCurrentDeviceLogin('Email OTP');
 
     await showView('dashboardView');
     closeForgotPasswordModal();
@@ -4596,7 +5259,7 @@ async function handleSubmitCreateNewPin() {
 }
 
 // ==========================================================================
-// PIN & AUTHENTICATION HANDLERS
+// MOBILE NUMBER GATE, PIN LOGIN & LOGOUT HANDLERS
 // ==========================================================================
 let enteredPin = '';
 
@@ -4620,8 +5283,106 @@ function hideLoginAlert() {
   }
 }
 
+function shakeLoginCard() {
+  const loginCard = document.querySelector('.login-card');
+  if (loginCard) {
+    loginCard.classList.add('shake');
+    setTimeout(() => loginCard.classList.remove('shake'), 450);
+  }
+}
+
+function isLoginMobileVerified() {
+  const mobileInput = document.getElementById('loginMobileInput');
+  const passwordSection = document.getElementById('loginPasswordSection');
+  const val = mobileInput ? mobileInput.value.replace(/\D/g, '').trim() : '';
+  return val === REQUIRED_LOGIN_MOBILE && passwordSection && !passwordSection.classList.contains('hidden');
+}
+
+function verifyLoginMobileNumber(autoFromTyping = false) {
+  hideLoginAlert();
+  const mobileInput = document.getElementById('loginMobileInput');
+  const mobileGroup = document.getElementById('loginMobileGroup');
+  const verifiedBanner = document.getElementById('loginMobileVerifiedBanner');
+  const verifiedText = document.getElementById('loginVerifiedMobileText');
+  const passwordSection = document.getElementById('loginPasswordSection');
+  const submitBtn = document.getElementById('btnPinSubmit');
+  const pinInput = document.getElementById('shopPinInput');
+
+  const entered = mobileInput ? mobileInput.value.replace(/\D/g, '').trim() : '';
+
+  if (entered === REQUIRED_LOGIN_MOBILE) {
+    if (mobileGroup) mobileGroup.classList.add('hidden');
+    if (verifiedText) verifiedText.textContent = `Mobile Verified: ${entered} (మొబైల్ నిర్ధారించబడింది)`;
+    if (verifiedBanner) verifiedBanner.classList.remove('hidden');
+    if (passwordSection) passwordSection.classList.remove('hidden');
+    if (submitBtn) submitBtn.classList.remove('hidden');
+    if (pinInput) setTimeout(() => pinInput.focus(), 80);
+    return true;
+  }
+
+  if (!autoFromTyping || entered.length === 10) {
+    showLoginAlert(LABELS.wrongMobileMsg);
+    shakeLoginCard();
+    if (mobileInput) {
+      mobileInput.focus();
+      if (entered.length > 0) mobileInput.select();
+    }
+  }
+  return false;
+}
+
+function unlockMobileEditOnLogin() {
+  hideLoginAlert();
+  const mobileInput = document.getElementById('loginMobileInput');
+  const mobileGroup = document.getElementById('loginMobileGroup');
+  const verifiedBanner = document.getElementById('loginMobileVerifiedBanner');
+  const passwordSection = document.getElementById('loginPasswordSection');
+  const submitBtn = document.getElementById('btnPinSubmit');
+  const pinInput = document.getElementById('shopPinInput');
+
+  if (verifiedBanner) verifiedBanner.classList.add('hidden');
+  if (passwordSection) passwordSection.classList.add('hidden');
+  if (submitBtn) submitBtn.classList.add('hidden');
+  if (mobileGroup) mobileGroup.classList.remove('hidden');
+  if (pinInput) pinInput.value = '';
+  if (mobileInput) {
+    mobileInput.focus();
+    mobileInput.select();
+  }
+}
+
+function resetLoginScreenState() {
+  hideLoginAlert();
+  const mobileInput = document.getElementById('loginMobileInput');
+  const mobileGroup = document.getElementById('loginMobileGroup');
+  const verifiedBanner = document.getElementById('loginMobileVerifiedBanner');
+  const passwordSection = document.getElementById('loginPasswordSection');
+  const submitBtn = document.getElementById('btnPinSubmit');
+  const pinInput = document.getElementById('shopPinInput');
+
+  if (verifiedBanner) verifiedBanner.classList.add('hidden');
+  if (passwordSection) passwordSection.classList.add('hidden');
+  if (submitBtn) submitBtn.classList.add('hidden');
+  if (mobileGroup) mobileGroup.classList.remove('hidden');
+  if (pinInput) pinInput.value = '';
+  if (mobileInput) {
+    mobileInput.value = '';
+    setTimeout(() => mobileInput.focus(), 150);
+  }
+}
+
 async function handlePinSubmit() {
   hideLoginAlert();
+  const mobileInput = document.getElementById('loginMobileInput');
+  const enteredMobile = mobileInput ? mobileInput.value.replace(/\D/g, '').trim() : '';
+
+  if (enteredMobile !== REQUIRED_LOGIN_MOBILE) {
+    unlockMobileEditOnLogin();
+    showLoginAlert(LABELS.wrongMobileMsg);
+    shakeLoginCard();
+    return;
+  }
+
   const pinInput = document.getElementById('shopPinInput');
   const enteredValue = pinInput ? pinInput.value.trim() : '';
 
@@ -4632,7 +5393,6 @@ async function handlePinSubmit() {
   }
 
   const submitBtn = document.getElementById('btnPinSubmit');
-  const loginCard = document.querySelector('.login-card');
   if (submitBtn) {
     submitBtn.disabled = true;
     submitBtn.classList.add('is-loading');
@@ -4648,10 +5408,7 @@ async function handlePinSubmit() {
 
       if (error) {
         showLoginAlert(LABELS.wrongPinMsg);
-        if (loginCard) {
-          loginCard.classList.add('shake');
-          setTimeout(() => loginCard.classList.remove('shake'), 450);
-        }
+        shakeLoginCard();
         if (pinInput) {
           pinInput.select();
           pinInput.focus();
@@ -4659,11 +5416,12 @@ async function handlePinSubmit() {
         return;
       }
 
-      // Login success
+      // Login success: register active device + location
       const authBar = document.getElementById('headerAuthBar');
       if (authBar) authBar.classList.remove('hidden');
       await ProfileStore.syncFromCloud();
       renderProfileUI();
+      await DeviceSessionStore.registerCurrentDeviceLogin('Password');
       await showView('dashboardView');
       showToast(LABELS.msgSavedSuccess, 'success', 3000);
       if (pinInput) pinInput.value = '';
@@ -4672,15 +5430,13 @@ async function handlePinSubmit() {
       if (enteredValue === '9491114111' || enteredValue === '123456' || enteredValue === '1234567890') {
         const authBar = document.getElementById('headerAuthBar');
         if (authBar) authBar.classList.remove('hidden');
+        await DeviceSessionStore.registerCurrentDeviceLogin('Password');
         await showView('dashboardView');
         showToast('Logged in (Local Preview Mode) ✅', 'info', 4000);
         if (pinInput) pinInput.value = '';
       } else {
         showLoginAlert(LABELS.wrongPinMsg);
-        if (loginCard) {
-          loginCard.classList.add('shake');
-          setTimeout(() => loginCard.classList.remove('shake'), 450);
-        }
+        shakeLoginCard();
         if (pinInput) {
           pinInput.select();
           pinInput.focus();
@@ -4700,26 +5456,16 @@ async function handlePinSubmit() {
 // PIN System configuration (set to true for PIN login screen)
 const PIN_ENABLED = true;
 
-async function handleLogout() {
-  if (supabaseClient) {
-    try {
-      await supabaseClient.auth.signOut();
-    } catch (e) {
-      console.error('SignOut error:', e);
-    }
-  }
+async function resetUiToLoginScreen(toastMsg, toastType = 'info') {
   closeProfileModal();
+  closeLoggedInDevicesModal();
+  closeLogoutAllConfirmModal();
   closeChangePinModal();
   closeForgotPasswordModal();
   closeCreateNewPinModal();
 
   const authBar = document.getElementById('headerAuthBar');
-  const pinInput = document.getElementById('shopPinInput');
-  if (pinInput) {
-    pinInput.value = '';
-    setTimeout(() => pinInput.focus(), 150);
-  }
-  hideLoginAlert();
+  resetLoginScreenState();
   if (PIN_ENABLED) {
     if (authBar) authBar.classList.add('hidden');
     await showView('loginView');
@@ -4727,7 +5473,236 @@ async function handleLogout() {
     if (authBar) authBar.classList.remove('hidden');
     await showView('dashboardView');
   }
-  showToast(LABELS.btnLogout + ' ✅', 'info', 3000);
+  if (toastMsg) showToast(toastMsg, toastType, 4500);
+}
+
+async function handleLogout() {
+  await DeviceSessionStore.markDeviceLoggedOut();
+  if (supabaseClient) {
+    try {
+      await supabaseClient.auth.signOut({ scope: 'local' });
+    } catch (e) {
+      console.error('SignOut error:', e);
+    }
+  }
+  await resetUiToLoginScreen(LABELS.btnLogout + ' ✅', 'info');
+}
+
+async function forceRemoteLogoutCleanup() {
+  if (!DeviceSessionStore.isLoggedInSession) return;
+  DeviceSessionStore.stopHeartbeat();
+  DeviceSessionStore.isLoggedInSession = false;
+  if (supabaseClient) {
+    try {
+      await supabaseClient.auth.signOut({ scope: 'local' });
+    } catch (e) {}
+  }
+  await resetUiToLoginScreen(LABELS.remoteLogoutMsg, 'warning');
+}
+
+function openLogoutAllConfirmModal() {
+  const modal = document.getElementById('logoutAllConfirmModal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeLogoutAllConfirmModal() {
+  const modal = document.getElementById('logoutAllConfirmModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function handleLogoutAllDevices() {
+  const confirmBtn = document.getElementById('btnConfirmLogoutAll');
+  if (confirmBtn) {
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = '⏳ Logging out all devices...';
+  }
+  try {
+    await DeviceSessionStore.logoutAllDevices();
+    await resetUiToLoginScreen(LABELS.logoutAllSuccessMsg, 'success');
+  } finally {
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '🛑 Yes, Logout All (అవును, అన్నిటినీ లాగ్ అవుట్ చేయి)';
+    }
+  }
+}
+
+// ==========================================================================
+// VIEW LOGGED-IN DEVICES & LOCATION MODAL HANDLERS
+// ==========================================================================
+function escapeDeviceHtml(str) {
+  return String(str === null || str === undefined ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatDeviceTimestamp(iso) {
+  if (!iso) return '-';
+  try {
+    return new Date(iso).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+  } catch (e) {
+    return String(iso);
+  }
+}
+
+function getDeviceTypeEmoji(deviceType) {
+  if (deviceType === 'Mobile') return '📱';
+  if (deviceType === 'Tablet') return '📱';
+  return '💻';
+}
+
+function buildDeviceCardHtml(dev, myDeviceId) {
+  const isCurrent = dev.device_id === myDeviceId;
+  const isActive = Boolean(dev.is_active);
+  const icon = getDeviceTypeEmoji(dev.device_type);
+  const hasCoords = typeof dev.latitude === 'number' && typeof dev.longitude === 'number';
+  const mapLink = hasCoords
+    ? `<a class="device-map-link" href="https://www.google.com/maps?q=${encodeURIComponent(dev.latitude)},${encodeURIComponent(dev.longitude)}" target="_blank" rel="noopener noreferrer">🗺️ Map</a>`
+    : '';
+
+  const cardClasses = ['device-card', isActive ? 'is-active' : 'is-inactive', (isCurrent && isActive) ? 'is-current' : ''].filter(Boolean).join(' ');
+
+  return `
+    <div class="${cardClasses}">
+      <div class="device-card-header">
+        <div class="device-card-title-wrap">
+          <span class="device-type-icon" aria-hidden="true">${icon}</span>
+          <div>
+            <div class="device-card-name">${escapeDeviceHtml(dev.device_name || 'Unknown Device')}</div>
+            <div class="device-card-sub">${escapeDeviceHtml(dev.os || '')}${dev.os && dev.browser ? ' • ' : ''}${escapeDeviceHtml(dev.browser || '')}</div>
+          </div>
+        </div>
+        <div class="device-badges">
+          ${isCurrent ? '<span class="device-badge device-badge-current">⭐ This Device (ఈ పరికరం)</span>' : ''}
+          ${isActive
+            ? '<span class="device-badge device-badge-active">🟢 Active (లాగిన్ లో ఉంది)</span>'
+            : '<span class="device-badge device-badge-inactive">⚪ Logged Out (లాగ్ అవుట్)</span>'}
+        </div>
+      </div>
+
+      <div class="device-meta-grid">
+        <div class="device-meta-item">
+          <span>📍</span>
+          <span><strong>Location:</strong> ${escapeDeviceHtml(dev.location || 'Unknown')}${mapLink}</span>
+        </div>
+        <div class="device-meta-item">
+          <span>🌐</span>
+          <span><strong>IP:</strong> ${escapeDeviceHtml(dev.ip_address || 'Unavailable')}</span>
+        </div>
+        <div class="device-meta-item">
+          <span>🔑</span>
+          <span><strong>Login Via:</strong> ${escapeDeviceHtml(dev.login_method || 'Password')}</span>
+        </div>
+        <div class="device-meta-item">
+          <span>🕒</span>
+          <span><strong>Logged In:</strong> ${escapeDeviceHtml(formatDeviceTimestamp(dev.login_at))}</span>
+        </div>
+        <div class="device-meta-item">
+          <span>⏱️</span>
+          <span><strong>${isActive ? 'Last Active' : 'Logged Out At'}:</strong> ${escapeDeviceHtml(formatDeviceTimestamp(isActive ? dev.last_active_at : (dev.logged_out_at || dev.last_active_at)))}</span>
+        </div>
+      </div>
+
+      ${(isActive && !isCurrent) ? `
+        <div class="device-card-actions">
+          <button type="button" class="btn btn-sm btn-danger" data-logout-device="${escapeDeviceHtml(dev.device_id)}">
+            🚪 Logout This Device (లాగ్ అవుట్)
+          </button>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+async function openLoggedInDevicesModal() {
+  const modal = document.getElementById('loggedInDevicesModal');
+  if (modal) modal.classList.remove('hidden');
+  await loadAndRenderLoggedInDevices(false);
+}
+
+function closeLoggedInDevicesModal() {
+  const modal = document.getElementById('loggedInDevicesModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function loadAndRenderLoggedInDevices(showRefreshToast = false) {
+  const listEl = document.getElementById('loggedInDevicesList');
+  const countBadge = document.getElementById('activeDevicesCountBadge');
+  const sqlBanner = document.getElementById('devicesSqlSetupBanner');
+
+  if (listEl) {
+    listEl.innerHTML = '<div class="devices-loading-state">Loading devices... (పరికరాల వివరాలు లోడ్ అవుతున్నాయి...)</div>';
+  }
+
+  const { devices, usingFallback } = await DeviceSessionStore.fetchAllDevices();
+  const myDeviceId = DeviceSessionStore.getDeviceId();
+
+  if (sqlBanner) {
+    sqlBanner.classList.toggle('hidden', !usingFallback);
+  }
+
+  const activeDevices = devices.filter(d => Boolean(d.is_active));
+  const inactiveDevices = devices.filter(d => !d.is_active);
+
+  if (countBadge) {
+    countBadge.textContent = `🟢 Active Devices (లాగిన్ లో ఉన్నవి): ${activeDevices.length}`;
+  }
+
+  if (!listEl) return;
+
+  if (devices.length === 0) {
+    listEl.innerHTML = '<div class="devices-empty-state">No logged-in devices found (లాగిన్ అయిన పరికరాలు లేవు).</div>';
+    return;
+  }
+
+  let html = '';
+  if (activeDevices.length > 0) {
+    html += `<div class="devices-section-heading">Currently Logged-In Devices (${activeDevices.length})</div>`;
+    html += activeDevices.map(d => buildDeviceCardHtml(d, myDeviceId)).join('');
+  } else {
+    html += '<div class="devices-empty-state">No active devices currently logged in.</div>';
+  }
+
+  if (inactiveDevices.length > 0) {
+    html += `<div class="devices-section-heading">Recent Logged-Out Devices (${inactiveDevices.length})</div>`;
+    html += inactiveDevices.slice(0, 6).map(d => buildDeviceCardHtml(d, myDeviceId)).join('');
+  }
+
+  listEl.innerHTML = html;
+
+  listEl.querySelectorAll('[data-logout-device]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const targetId = btn.getAttribute('data-logout-device');
+      btn.disabled = true;
+      btn.textContent = '⏳ Logging out...';
+      await DeviceSessionStore.markDeviceLoggedOut(targetId);
+      showToast('Device logged out successfully! ✅ (పరికరం లాగ్ అవుట్ చేయబడింది)', 'success', 3500);
+      await loadAndRenderLoggedInDevices(false);
+    });
+  });
+
+  if (showRefreshToast) {
+    showToast('Devices list refreshed 🔄', 'info', 2000);
+  }
+}
+
+async function copyLoginDevicesSqlToClipboard() {
+  try {
+    await navigator.clipboard.writeText(LOGIN_DEVICES_SQL_SCRIPT);
+    showToast('SQL copied! Paste and Run in Supabase SQL Editor ✅ (SQL కాపీ చేయబడింది)', 'success', 5000);
+  } catch (e) {
+    prompt('Copy this SQL and run it in Supabase SQL Editor:', LOGIN_DEVICES_SQL_SCRIPT);
+  }
 }
 
 // ==========================================================================
@@ -4909,20 +5884,16 @@ async function checkAuthSession() {
   }
 
   // Always show Lock Screen first when the website is opened or refreshed
-  // Dad must enter PIN/password before the dashboard unlocks
+  // Dad must enter Mobile Number & PIN/password before the dashboard unlocks
   const authBar = document.getElementById('headerAuthBar');
   if (authBar) authBar.classList.add('hidden');
+  resetLoginScreenState();
   await showView('loginView');
-
-  const pinInput = document.getElementById('shopPinInput');
-  if (pinInput) {
-    pinInput.value = '';
-    setTimeout(() => pinInput.focus(), 150);
-  }
 
   if (supabaseClient) {
     try {
-      supabaseClient.auth.signOut().catch(() => {});
+      // Only clear local session on page load so other active devices stay logged in
+      supabaseClient.auth.signOut({ scope: 'local' }).catch(() => {});
     } catch (e) {}
   }
 }
