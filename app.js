@@ -1272,7 +1272,7 @@ const DeviceSessionStore = {
   async registerCurrentDeviceLogin(loginMethod = 'Password') {
     const deviceId = this.getDeviceId();
     const info = this.getDeviceInfo();
-    const nowIso = new Date().toISOString();
+    const nowIso = getIndiaIsoString();
     this.currentSessionToken = 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
     this.isLoggedInSession = true;
     this.lastActivityPingMs = Date.now();
@@ -1371,7 +1371,7 @@ const DeviceSessionStore = {
   async logoutDevicesByIds(deviceIds) {
     const ids = Array.isArray(deviceIds) ? deviceIds.filter(Boolean) : [deviceIds].filter(Boolean);
     if (ids.length === 0) return true;
-    const nowIso = new Date().toISOString();
+    const nowIso = getIndiaIsoString();
 
     this._writeLocalCache(
       this._readLocalCache().map(d => ids.includes(d.device_id)
@@ -1417,7 +1417,7 @@ const DeviceSessionStore = {
   async logoutAllDevices() {
     this.stopHeartbeat();
     this.isLoggedInSession = false;
-    const nowIso = new Date().toISOString();
+    const nowIso = getIndiaIsoString();
 
     this._writeLocalCache(
       this._readLocalCache().map(d => ({ ...d, is_active: false, status: 'logged_out', logged_out_at: nowIso }))
@@ -1496,7 +1496,7 @@ const DeviceSessionStore = {
             }
           } catch (e) {}
 
-          const nowIso = new Date().toISOString();
+          const nowIso = getIndiaIsoString();
           const deviceId = this.getDeviceId();
           const updateFields = {
             latitude: lat,
@@ -1584,7 +1584,7 @@ const DeviceSessionStore = {
             this.lastActivityPingMs = Date.now();
             await supabaseClient
               .from('login_devices')
-              .update({ last_active_at: new Date().toISOString() })
+              .update({ last_active_at: getIndiaIsoString() })
               .eq('device_id', myDeviceId);
           }
           return;
@@ -1611,22 +1611,62 @@ const DeviceSessionStore = {
 };
 
 // ==========================================================================
-// 4. DATE HELPERS
+// 4. DATE & INDIA TIMEZONE (IST - Asia/Kolkata) HELPERS
 // ==========================================================================
+const SHOP_TIMEZONE = 'Asia/Kolkata';
+
+function getIndiaDateParts(dateObj = new Date()) {
+  const parts = {};
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: SHOP_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).formatToParts(dateObj).forEach(p => {
+    if (p.type !== 'literal') parts[p.type] = p.value;
+  });
+  // Normalize 24 -> 00 edge case in some Intl implementations
+  if (parts.hour === '24') parts.hour = '00';
+  return parts;
+}
+
+function getIndiaIsoString(dateObj = new Date()) {
+  try {
+    const p = getIndiaDateParts(dateObj);
+    return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}+05:30`;
+  } catch (e) {
+    return dateObj.toISOString();
+  }
+}
+
 function getTodayDateFormatted() {
-  const today = new Date();
-  const day = String(today.getDate()).padStart(2, '0');
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const year = today.getFullYear();
-  return `${day}-${month}-${year}`;
+  try {
+    const p = getIndiaDateParts(new Date());
+    return `${p.day}-${p.month}-${p.year}`;
+  } catch (e) {
+    const today = new Date();
+    const day = String(today.getDate()).padStart(2, '0');
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const year = today.getFullYear();
+    return `${day}-${month}-${year}`;
+  }
 }
 
 function getTodayDateISO() {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  try {
+    const p = getIndiaDateParts(new Date());
+    return `${p.year}-${p.month}-${p.day}`;
+  } catch (e) {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
 }
 
 function formatDateDisplay(dateStr) {
@@ -5608,13 +5648,14 @@ function formatDeviceTimestamp(iso) {
   if (!iso) return '-';
   try {
     return new Date(iso).toLocaleString('en-IN', {
+      timeZone: SHOP_TIMEZONE,
       day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
       hour12: true
-    });
+    }) + ' IST';
   } catch (e) {
     return String(iso);
   }

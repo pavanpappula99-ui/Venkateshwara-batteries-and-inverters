@@ -1,11 +1,18 @@
 -- ============================================================================
--- 5. LOGIN DEVICES & LOCATION TRACKING TABLE
+-- 5. LOGIN DEVICES & LOCATION TRACKING TABLE + INDIA TIMEZONE (IST) SETUP
 -- Run this in Supabase Dashboard -> SQL Editor -> New Query
 -- ============================================================================
 
+-- Set Supabase Database & API roles timezone to India Standard Time (Asia/Kolkata, +05:30)
+ALTER DATABASE postgres SET timezone TO 'Asia/Kolkata';
+ALTER ROLE authenticator SET timezone TO 'Asia/Kolkata';
+ALTER ROLE authenticated SET timezone TO 'Asia/Kolkata';
+ALTER ROLE anon SET timezone TO 'Asia/Kolkata';
+SET TIME ZONE 'Asia/Kolkata';
+
 CREATE TABLE IF NOT EXISTS public.login_devices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     device_id TEXT NOT NULL,
     device_name TEXT NOT NULL,
     device_type TEXT,
@@ -18,8 +25,8 @@ CREATE TABLE IF NOT EXISTS public.login_devices (
     login_method TEXT DEFAULT 'Password',
     status TEXT NOT NULL DEFAULT 'logged_in' CHECK (status IN ('logged_in', 'logged_out')),
     is_active BOOLEAN NOT NULL DEFAULT true,
-    login_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-    last_active_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    login_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_active_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     logged_out_at TIMESTAMPTZ
 );
 
@@ -36,9 +43,14 @@ ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS longitude NUMERIC;
 ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS login_method TEXT DEFAULT 'Password';
 ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'logged_in';
 ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
-ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS login_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
-ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS login_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ DEFAULT now();
 ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS logged_out_at TIMESTAMPTZ;
+
+-- Fix defaults on existing columns to use now() in database timezone (Asia/Kolkata)
+ALTER TABLE public.login_devices ALTER COLUMN created_at SET DEFAULT now();
+ALTER TABLE public.login_devices ALTER COLUMN login_at SET DEFAULT now();
+ALTER TABLE public.login_devices ALTER COLUMN last_active_at SET DEFAULT now();
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_login_devices_device_id
 ON public.login_devices (device_id);

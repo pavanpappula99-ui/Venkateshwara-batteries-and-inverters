@@ -155,9 +155,14 @@ CREATE TABLE IF NOT EXISTS inventory_stock (
 );
 
 -- 5. LOGIN DEVICES & LOCATION TRACKING
+ALTER DATABASE postgres SET timezone TO 'Asia/Kolkata';
+ALTER ROLE authenticator SET timezone TO 'Asia/Kolkata';
+ALTER ROLE authenticated SET timezone TO 'Asia/Kolkata';
+ALTER ROLE anon SET timezone TO 'Asia/Kolkata';
+
 CREATE TABLE IF NOT EXISTS public.login_devices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     device_id TEXT NOT NULL,
     device_name TEXT NOT NULL,
     device_type TEXT,
@@ -170,8 +175,8 @@ CREATE TABLE IF NOT EXISTS public.login_devices (
     login_method TEXT DEFAULT 'Password',
     status TEXT NOT NULL DEFAULT 'logged_in' CHECK (status IN ('logged_in', 'logged_out')),
     is_active BOOLEAN NOT NULL DEFAULT true,
-    login_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-    last_active_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    login_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_active_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     logged_out_at TIMESTAMPTZ
 );
 
