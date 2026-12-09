@@ -1075,19 +1075,6 @@
           <button type="button" class="modal-close" id="btnCloseDevicesModal" aria-label="Close modal">&times;</button>
         </div>
         <div class="modal-body devices-modal-body">
-          <!-- Optional Setup Notice if login_devices SQL table has not been created yet -->
-          <div id="devicesSqlSetupBanner" class="devices-sql-banner hidden">
-            <div style="font-weight: 800; color: #92400e; margin-bottom: 4px;">
-              ⚠️ Supabase Table Setup Required (సుపాబేస్ టేబుల్ సెటప్ అవసరం)
-            </div>
-            <div style="font-size: 0.84rem; color: #78350f; line-height: 1.4; margin-bottom: 8px;">
-              Run the <code>login_devices</code> SQL once in your Supabase SQL Editor to store device &amp; location history directly in the database table. Currently syncing via cloud auth metadata.
-            </div>
-            <button type="button" class="btn btn-sm btn-primary" id="btnCopyDevicesSql">
-              📋 Copy SQL for Supabase (SQL కాపీ చేయండి)
-            </button>
-          </div>
-
           <!-- Top Summary & Toolbar -->
           <div class="devices-toolbar">
             <span class="devices-count-badge" id="activeDevicesCountBadge">🟢 Active Devices: 0</span>

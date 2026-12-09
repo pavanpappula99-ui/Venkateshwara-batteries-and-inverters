@@ -1042,37 +1042,6 @@ const REQUIRED_LOGIN_MOBILE = '9491114111';
 const DEVICE_ID_STORAGE_KEY = 'vbi_device_id';
 const LOCAL_DEVICES_CACHE_KEY = 'vbi_login_devices_cache';
 
-const LOGIN_DEVICES_SQL_SCRIPT = `CREATE TABLE IF NOT EXISTS public.login_devices (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-    device_id TEXT NOT NULL,
-    device_name TEXT NOT NULL,
-    device_type TEXT,
-    browser TEXT,
-    os TEXT,
-    ip_address TEXT,
-    location TEXT,
-    latitude NUMERIC,
-    longitude NUMERIC,
-    login_method TEXT DEFAULT 'Password',
-    is_active BOOLEAN NOT NULL DEFAULT true,
-    login_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-    last_active_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-    logged_out_at TIMESTAMPTZ
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_login_devices_device_id
-ON public.login_devices (device_id);
-
-CREATE INDEX IF NOT EXISTS idx_login_devices_is_active
-ON public.login_devices (is_active);
-
-ALTER TABLE public.login_devices ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "Authenticated users full access on login_devices" ON public.login_devices;
-CREATE POLICY "Authenticated users full access on login_devices"
-ON public.login_devices FOR ALL TO authenticated USING (true) WITH CHECK (true);`;
-
 const DeviceSessionStore = {
   isLoggedInSession: false,
   tableMissing: false,
@@ -4259,11 +4228,6 @@ function attachEventListeners() {
     });
   }
 
-  const btnCopyDevicesSql = document.getElementById('btnCopyDevicesSql');
-  if (btnCopyDevicesSql) {
-    btnCopyDevicesSql.addEventListener('click', copyLoginDevicesSqlToClipboard);
-  }
-
   const btnDevicesModalLogoutAll = document.getElementById('btnDevicesModalLogoutAll');
   if (btnDevicesModalLogoutAll) {
     btnDevicesModalLogoutAll.addEventListener('click', () => {
@@ -5638,18 +5602,13 @@ function closeLoggedInDevicesModal() {
 async function loadAndRenderLoggedInDevices(showRefreshToast = false) {
   const listEl = document.getElementById('loggedInDevicesList');
   const countBadge = document.getElementById('activeDevicesCountBadge');
-  const sqlBanner = document.getElementById('devicesSqlSetupBanner');
 
   if (listEl) {
     listEl.innerHTML = '<div class="devices-loading-state">Loading devices... (పరికరాల వివరాలు లోడ్ అవుతున్నాయి...)</div>';
   }
 
-  const { devices, usingFallback } = await DeviceSessionStore.fetchAllDevices();
+  const { devices } = await DeviceSessionStore.fetchAllDevices();
   const myDeviceId = DeviceSessionStore.getDeviceId();
-
-  if (sqlBanner) {
-    sqlBanner.classList.toggle('hidden', !usingFallback);
-  }
 
   const activeDevices = devices.filter(d => Boolean(d.is_active));
   const inactiveDevices = devices.filter(d => !d.is_active);
@@ -5693,15 +5652,6 @@ async function loadAndRenderLoggedInDevices(showRefreshToast = false) {
 
   if (showRefreshToast) {
     showToast('Devices list refreshed 🔄', 'info', 2000);
-  }
-}
-
-async function copyLoginDevicesSqlToClipboard() {
-  try {
-    await navigator.clipboard.writeText(LOGIN_DEVICES_SQL_SCRIPT);
-    showToast('SQL copied! Paste and Run in Supabase SQL Editor ✅ (SQL కాపీ చేయబడింది)', 'success', 5000);
-  } catch (e) {
-    prompt('Copy this SQL and run it in Supabase SQL Editor:', LOGIN_DEVICES_SQL_SCRIPT);
   }
 }
 
