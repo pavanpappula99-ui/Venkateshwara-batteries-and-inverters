@@ -23,9 +23,22 @@ CREATE TABLE IF NOT EXISTS public.login_devices (
     logged_out_at TIMESTAMPTZ
 );
 
--- Ensure status column exists if table was already created earlier
-ALTER TABLE public.login_devices
-ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'logged_in';
+-- Ensure all columns exist if table was already created earlier
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS device_id TEXT;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS device_name TEXT;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS device_type TEXT;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS browser TEXT;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS os TEXT;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS ip_address TEXT;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS location TEXT;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS latitude NUMERIC;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS longitude NUMERIC;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS login_method TEXT DEFAULT 'Password';
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'logged_in';
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS login_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
+ALTER TABLE public.login_devices ADD COLUMN IF NOT EXISTS logged_out_at TIMESTAMPTZ;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_login_devices_device_id
 ON public.login_devices (device_id);
@@ -35,6 +48,10 @@ ON public.login_devices (is_active);
 
 CREATE INDEX IF NOT EXISTS idx_login_devices_status
 ON public.login_devices (status);
+
+-- Grant table privileges to Supabase authenticated role
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL ON TABLE public.login_devices TO authenticated;
 
 -- Row Level Security (RLS)
 ALTER TABLE public.login_devices ENABLE ROW LEVEL SECURITY;

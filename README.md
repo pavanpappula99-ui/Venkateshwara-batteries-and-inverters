@@ -184,6 +184,9 @@ ON public.login_devices (is_active);
 CREATE INDEX IF NOT EXISTS idx_login_devices_status
 ON public.login_devices (status);
 
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL ON TABLE public.login_devices TO authenticated;
+
 -- ROW LEVEL SECURITY (RLS) POLICIES
 ALTER TABLE customers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pending_accounts ENABLE ROW LEVEL SECURITY;

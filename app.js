@@ -1100,7 +1100,8 @@ const DeviceSessionStore = {
   _isTableMissingError(err) {
     if (!err) return false;
     const msg = String(err.message || err.details || '');
-    return err.code === '42P01' || err.code === 'PGRST205' ||
+    return err.code === '42P01' || err.code === 'PGRST205' || err.code === '42501' ||
+      /permission denied/i.test(msg) ||
       (/login_devices/i.test(msg) && /does not exist|schema cache|not found/i.test(msg));
   },
 
@@ -1306,13 +1307,15 @@ const DeviceSessionStore = {
 
         if (!error) {
           this.tableMissing = false;
-        } else if (this._isTableMissingError(error)) {
-          this.tableMissing = true;
+        } else {
+          if (this._isTableMissingError(error)) {
+            this.tableMissing = true;
+          } else {
+            console.warn('login_devices upsert notice:', error);
+          }
           await this._syncFallbackMetadata(list =>
             this._mergeIntoDeviceList(list, { ...payload, session_token: this.currentSessionToken })
           );
-        } else {
-          console.warn('login_devices upsert notice:', error);
         }
       } catch (e) {
         console.warn('registerCurrentDeviceLogin error:', e);
